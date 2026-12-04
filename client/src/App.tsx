@@ -12,35 +12,58 @@ import MyOrders from "./pages/MyOrders"
 import OrderTracking from "./pages/OrderTracking"
 import Addresses from "./pages/Addresses"
 import ProtectedRoute from "./components/ProtectedRoute"
+import AdminLayout from "./pages/admin/AdminLayout"
+import AdminDashboard from "./pages/admin/AdminDashboard"
+import AdminProducts from "./pages/admin/AdminProducts"
+import AdminProductForm from "./pages/admin/AdminProductForm"
+import AdminOrders from "./pages/admin/AdminOrders"
+import AdminDeliveryPartners from "./pages/admin/AdminDeliveryPartners"
+import DeliveryLogin from "./pages/delivery/DeliveryLogin"
+import DeliveryLayout from "./pages/delivery/DeliveryLayout"
+import DeliveryDashboard from "./pages/delivery/DeliveryDashboard"
 
 const App = () => {
   return (
     <>
-    <Toaster position="top-right" toastOptions={{ duration: 3000, style: { background: '#333', color: '#fff', backgroundColor: '#1B3022', borderRadius: '12px', fontSize: '14px' } }}/>
+      <Toaster position="top-right" toastOptions={{ duration: 3000, style: { background: '#333', color: '#fff', backgroundColor: '#1B3022', borderRadius: '12px', fontSize: '14px' } }} />
 
 
 
-    <Routes>
-      {/* Auth pages - no navbar footer */}
-      <Route path="/login" element={<Login />} />
-      {/* main pages - with navbar footer */}
-      <Route path="/" element={<AppLayout />} >
-        <Route index element={<Home />} />
-        <Route path="products" element={<Products />} />
-         <Route path="products/:id" element={<ProductPage />} />
-         <Route path="search" element={<SearchResults />} />
-         <Route path="deals" element={<FlashDeals />} />
+      <Routes>
+        {/* Auth pages - no navbar footer */}
+        <Route path="/login" element={<Login />} />
+        {/* main pages - with navbar footer */}
+        <Route path="/" element={<AppLayout />} >
+          <Route index element={<Home />} />
+          <Route path="products" element={<Products />} />
+          <Route path="products/:id" element={<ProductPage />} />
+          <Route path="search" element={<SearchResults />} />
+          <Route path="deals" element={<FlashDeals />} />
 
-         <Route element={<ProtectedRoute />}>
-          <Route path="checkout" element={<Checkout />} />
-          <Route path="orders" element={<MyOrders />} />
-          <Route path="orders/:id" element={<OrderTracking />} />
-          <Route path="addresses" element={<Addresses />} />
-         </Route>
-      </Route>
+          <Route element={<ProtectedRoute />}>
+            <Route path="checkout" element={<Checkout />} />
+            <Route path="orders" element={<MyOrders />} />
+            <Route path="orders/:id" element={<OrderTracking />} />
+            <Route path="addresses" element={<Addresses />} />
+          </Route>
+        </Route>
 
-    </Routes>
-  
+        {/* admin pages */}
+        <Route path='/admin' element={<AdminLayout />} >
+          <Route index element={<AdminDashboard />} />
+          <Route path="products" element={<AdminProducts />} />
+          <Route path="products/new" element={<AdminProductForm />} />
+          <Route path="products/:id/edit" element={<AdminProductForm />} />
+          <Route path="orders" element={<AdminOrders />} />
+          <Route path="delivery-partners" element={<AdminDeliveryPartners />} />
+        </Route>
+        {/* delivery partners */}
+        <Route path="/delivery/login" element={<DeliveryLogin />} />
+        <Route path="/delivery" element={<DeliveryLayout />} >
+          <Route index element={<DeliveryDashboard />} />
+        </Route>
+      </Routes>
+
 
     </>
   )
