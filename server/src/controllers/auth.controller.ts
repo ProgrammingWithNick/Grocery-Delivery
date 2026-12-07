@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import jwt, { SignOptions } from "jsonwebtoken";
 import { User } from "../models/User.js";
 import { AuthRequest } from "../middleware/auth.js";
+import { notifyWelcome, notifyLogin } from "../utils/email.js";
 
 const signToken = (id: string) =>
   jwt.sign({ id }, process.env.JWT_SECRET as string, {
@@ -65,6 +66,9 @@ export const register = async (req: Request, res: Response) => {
     token: signToken(user.id),
     user: userResponse(user),
   });
+
+  // welcome email (not awaited, so register stays fast; a failed email never breaks it)
+  notifyWelcome(user).catch(console.error);
 };
 
 export const login = async (req: Request, res: Response) => {
@@ -97,6 +101,9 @@ export const login = async (req: Request, res: Response) => {
     token: signToken(user.id),
     user: userResponse(user),
   });
+
+  // login alert email
+  notifyLogin(user).catch(console.error);
 };
 
 export const getMe = async (req: AuthRequest, res: Response) => {

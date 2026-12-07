@@ -2,6 +2,7 @@ import { Response } from "express";
 import mongoose from "mongoose";
 import { Order, Product, Address } from "../models/index.js";
 import { AuthRequest } from "../middleware/auth.js";
+import { notifyOrderPlaced, notifyOrderStatus } from "../utils/email.js";
 
 const DELIVERY_FEE = 30;
 const FREE_DELIVERY_ABOVE = 500;
@@ -90,6 +91,9 @@ export const placeOrder = async (req: AuthRequest, res: Response) => {
       isPaid: false,
     });
     res.status(201).json(order);
+
+    // email with the order summary and the delivery code
+    notifyOrderPlaced(order).catch(console.error);
   } catch (err) {
     // order failed to save: put stock back
     for (const r of reduced) await Product.updateOne({ _id: r.id }, { $inc: { stock: r.qty } });
@@ -133,6 +137,8 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
     await Product.updateOne({ _id: it.productId }, { $inc: { stock: it.quantity ?? 0 } });
   }
   res.json(order);
+
+  notifyOrderStatus(order).catch(console.error);
 };
 
 // ---------- admin ----------
@@ -176,4 +182,34 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
     }
   }
   res.json(order);
+
+  notifyOrderStatus(order).catch(console.error);
+};
+
+// ============================================================
+// GET /api/orders/:id/track
+// Customer sees status, timeline, delivery partner and live location.
+// Admin can track any order.
+// ============================================================
+export const trackOrder = async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: "Order not found" });
+
+  const filter: Record<string, any> = { _id: id };
+  if (req.userRole !== "admin") filter.userId = req.userId; // customers see only their own
+
+  const order = await Order.findOne(filter)
+    .select("status statusHistory liveLocation shippingAddress deliveryPartnerId")
+    .populate("deliveryPartnerId", "name phone vehicleType avatar");
+  if (!order) return res.status(404).json({ message: "Order not found" });
+
+  const shipping: any = order.shippingAddress;
+  res.json({
+    orderId: order._id,
+    status: order.status,
+    statusHistory: order.statusHistory,
+    liveLocation: order.liveLocation,
+    destination: { lat: shipping?.lat, lng: shipping?.lng },
+    deliveryPartner: order.deliveryPartnerId,
+  });
 };
