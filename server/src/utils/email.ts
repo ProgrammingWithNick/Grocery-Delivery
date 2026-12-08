@@ -99,3 +99,74 @@ export const notifyLogin = async (user: { name: string; email: string }) => {
   );
   await sendMail(user.email, "New login to your Freshkart account", html);
 };
+
+// ---------- Monthly deals (promo) ----------
+type Deal = { name: string; price: number; originalPrice?: number | null; image?: string | null };
+
+export const buildDealsEmail = (userName: string, deals: Deal[]) => {
+  const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+
+  // group the deals into rows of 3
+  const rows: Deal[][] = [];
+  for (let i = 0; i < deals.length; i += 3) rows.push(deals.slice(i, i + 3));
+
+  const rowsHtml = rows
+    .map((row) => {
+      const cells = row
+        .map(
+          (p) => `
+          <td style="width: 33%; padding: 8px; vertical-align: top;">
+            <div style="border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; text-align: center;">
+              ${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" style="width: 100%; height: 100px; object-fit: cover;" />` : ""}
+              <div style="padding: 10px;">
+                <p style="margin: 0; font-size: 13px; font-weight: 600; color: #111827;">${esc(p.name)}</p>
+                <p style="margin: 4px 0 0; font-size: 15px; font-weight: 700; color: #16a34a;">
+                  ₹${Number(p.price).toFixed(2)}
+                  ${
+                    p.originalPrice && p.originalPrice > p.price
+                      ? `<span style="font-size: 11px; color: #9ca3af; text-decoration: line-through; margin-left: 4px;">₹${Number(p.originalPrice).toFixed(2)}</span>`
+                      : ""
+                  }
+                </p>
+              </div>
+            </div>
+          </td>`
+        )
+        .join("");
+
+      // fill empty cells so the last row keeps the same column width
+      const empty = '<td style="width: 33%; padding: 8px;"></td>'.repeat(3 - row.length);
+      return `<tr>${cells}${empty}</tr>`;
+    })
+    .join("");
+
+  return `
+  <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: auto; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+    <div style="background: linear-gradient(135deg, #f97316, #fb923c); padding: 24px 28px;">
+      <h2 style="color: #fff; margin: 0; font-size: 20px;">Fresh Picks Just For You!</h2>
+      <p style="color: rgba(255,255,255,0.85); margin: 6px 0 0; font-size: 13px;">
+        Exclusive offers to kick off your month right
+      </p>
+    </div>
+
+    <div style="padding: 28px;">
+      <p style="margin: 0 0 20px; font-size: 15px; color: #374151;">
+        Hi <strong>${esc(userName)}</strong>, check out this month's top picks!
+      </p>
+
+      <table width="100%" cellpadding="0" cellspacing="0">${rowsHtml}</table>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <a href="${esc(clientUrl)}/products"
+           style="display: inline-block; background: #16a34a; color: #fff; padding: 12px 32px; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 14px;">
+          Shop All Deals →
+        </a>
+      </div>
+    </div>
+  </div>`;
+};
+
+export const notifyMonthlyDeals = async (user: { name: string; email: string }, deals: Deal[]) => {
+  if (deals.length === 0) return false;
+  return sendMail(user.email, "Fresh picks just for you 🛒", buildDealsEmail(user.name, deals));
+};

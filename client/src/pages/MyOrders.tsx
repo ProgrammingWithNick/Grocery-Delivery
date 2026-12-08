@@ -23,11 +23,11 @@ const STATUS_LABEL: Record<Status, string> = {
   delivered: 'Delivered',
 }
 
-const STATUS_STYLE: Record<Status, string> = {
-  placed: 'bg-app-yellow text-app-green',
-  'out-for-delivery': 'bg-app-blue text-white',
-  delivered: 'bg-app-green text-white',
-}
+// const STATUS_STYLE: Record<Status, string> = {
+//   placed: 'bg-app-yellow text-app-green',
+//   'out-for-delivery': 'bg-app-blue text-white',
+//   delivered: 'bg-app-green text-white',
+// }
 
 const MyOrders = () => {
   const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹"

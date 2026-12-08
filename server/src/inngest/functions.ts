@@ -1,6 +1,8 @@
 import { inngest } from "../inngest/client.js";
 
 import { Order, Product } from "../models/index.js";
+import { User } from "../models/index.js";
+import { notifyMonthlyDeals } from "../utils/email.js";
 
 // ============================================================
 // Runs every 10 minutes.
@@ -63,5 +65,57 @@ export const lowStockCheck = inngest.createFunction(
   }
 );
 
+// ============================================================
+// Runs on the 1st of every month at 10:00 AM (India time).
+// Sends the top discounted products to every customer.
+// ============================================================
+export const monthlyDealsEmail = inngest.createFunction(
+  { id: "monthly-deals-email", triggers: [{ cron: "TZ=Asia/Kolkata 0 10 1 * *" }] },
+  async ({ step }) => {
+    // 1. top 6 discounted products that are in stock
+    const deals = await step.run("load-deals", async () => {
+      const products = await Product.find({
+        stock: { $gt: 0 },
+        originalPrice: { $gt: 0 },
+        $expr: { $gt: ["$originalPrice", "$price"] },
+      })
+        .sort({ originalPrice: -1 })
+        .limit(6)
+        .lean();
+
+      return products.map((p) => ({
+        name: p.name,
+        price: p.price,
+        originalPrice: p.originalPrice,
+        image: p.image,
+      }));
+    });
+
+    if (deals.length === 0) return { sent: 0, reason: "no deals" };
+
+    // 2. all customers
+    const users = await step.run("load-users", async () => {
+      const list = await User.find({ role: "user" }).select("name email").lean();
+      return list.map((u) => ({ name: u.name, email: u.email }));
+    });
+
+    // 3. send in batches of 25, one step per batch (a failed batch retries alone)
+    let sent = 0;
+    for (let i = 0; i < users.length; i += 25) {
+      const batch = users.slice(i, i + 25);
+      const count = await step.run(`send-batch-${i / 25}`, async () => {
+        let ok = 0;
+        for (const u of batch) {
+          if (await notifyMonthlyDeals(u, deals)) ok++;
+        }
+        return ok;
+      });
+      sent += count;
+    }
+
+    return { sent, total: users.length };
+  }
+);
+
 // every function must be in this list
-export const functions = [cancelUnpaidOrders, lowStockCheck];
+export const functions = [cancelUnpaidOrders, lowStockCheck, monthlyDealsEmail];

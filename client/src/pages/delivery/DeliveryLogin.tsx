@@ -5,8 +5,6 @@ import { heroSectionData } from "../../assets/assets";
 export default function DeliveryLogin() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [loading, setLoading] = useState(false);
-
     const handleSubmit = async (e: React.SubmitEvent) => {
         e.preventDefault();
 
@@ -44,8 +42,8 @@ export default function DeliveryLogin() {
                             <label className="block text-sm font-medium text-app-green mb-1.5">Password</label>
                             <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border not-focus:border-app-border text-sm transition-colors" placeholder="••••••••" />
                         </div>
-                        <button type="submit" disabled={loading} className="w-full py-3 bg-app-green text-white font-semibold rounded-xl hover:bg-app-green-light transition-colors disabled:opacity-60">
-                            {loading ? "Signing in..." : "Sign In"}
+                        <button type="submit" className="w-full py-3 bg-app-green text-white font-semibold rounded-xl hover:bg-app-green-light transition-colors">
+                            Sign In
                         </button>
                     </form>
                 </div>
