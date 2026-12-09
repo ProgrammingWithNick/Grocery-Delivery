@@ -1,32 +1,73 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { PlusIcon, XIcon, TruckIcon, PhoneIcon, MailIcon } from "lucide-react";
+import toast from "react-hot-toast";
 import type { DeliveryPartner } from "../../types";
 import Loading from "../../components/Loading";
-import { dummyDeliveryPartnerData } from "../../assets/assets";
+import api, { getErrorMessage } from "../../lib/api";
+
+type PartnerRow = DeliveryPartner & { deliveredCount?: number };
+
+const emptyForm = { name: "", email: "", password: "", phone: "", vehicleType: "bike" };
 
 export default function AdminDeliveryPartners() {
-    const [partners, setPartners] = useState<DeliveryPartner[]>([]);
+    const [partners, setPartners] = useState<PartnerRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [showForm, setShowForm] = useState(false);
-    const [saving] = useState(false);
-    const [form, setForm] = useState({ name: "", email: "", password: "", phone: "", vehicleType: "bike" });
+    const [saving, setSaving] = useState(false);
+    const [form, setForm] = useState(emptyForm);
 
     const fetchPartners = async () => {
-        setPartners(dummyDeliveryPartnerData as any)
-        setTimeout(() => setLoading(false), 1000)
+        try {
+            const { data } = await api.get("/admin/partners");
+            setPartners(data as PartnerRow[]);
+        } catch (err) {
+            toast.error(getErrorMessage(err));
+        } finally {
+            setLoading(false);
+        }
     };
 
     useEffect(() => {
         fetchPartners();
     }, []);
 
-    const handleSubmit = async (e: React.SubmitEvent) => {
+    const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        setSaving(true);
 
+        try {
+            await api.post("/delivery/partners", {
+                name: form.name.trim(),
+                email: form.email.trim(),
+                password: form.password,
+                phone: form.phone.trim(),
+                vehicleType: form.vehicleType,
+            });
+            toast.success("Delivery partner created");
+            setShowForm(false);
+            setForm(emptyForm);
+            await fetchPartners();
+        } catch (err) {
+            // for example "A partner with this email already exists"
+            toast.error(getErrorMessage(err));
+        } finally {
+            setSaving(false);
+        }
     };
 
     const toggleActive = async (id: string, isActive: boolean) => {
-        console.log(id, isActive);
+        if (isActive && !window.confirm("Deactivate this partner? They will be logged out and cannot take orders.")) {
+            return;
+        }
+
+        try {
+            const { data } = await api.put(`/admin/partners/${id}/active`, { isActive: !isActive });
+            setPartners((prev) => prev.map((p) => (p._id === id ? { ...p, isActive: data.isActive } : p)));
+            toast.success(data.isActive ? "Partner activated" : "Partner deactivated");
+        } catch (err) {
+            toast.error(getErrorMessage(err));
+        }
     };
 
     if (loading) return <Loading />;
@@ -68,6 +109,7 @@ export default function AdminDeliveryPartners() {
                             <div className="space-y-1.5 text-sm text-zinc-600">
                                 <p className="flex items-center gap-2"><MailIcon className="w-3.5 h-3.5 text-zinc-400" /> {p.email}</p>
                                 <p className="flex items-center gap-2"><PhoneIcon className="w-3.5 h-3.5 text-zinc-400" /> {p.phone}</p>
+                                <p className="flex items-center gap-2"><TruckIcon className="w-3.5 h-3.5 text-zinc-400" /> {p.deliveredCount ?? 0} delivered</p>
                             </div>
                             <button onClick={() => toggleActive(p._id, p.isActive)} className={`w-full py-2 text-xs font-medium rounded-lg transition-colors ${p.isActive ? "bg-red-50 text-red-600 hover:bg-red-100" : "bg-green-50 text-green-600 hover:bg-green-100"}`}>
                                 {p.isActive ? "Deactivate" : "Activate"}

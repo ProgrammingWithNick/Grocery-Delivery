@@ -1,4 +1,5 @@
 export interface User {
+    [x: string]: string;
     _id: string;
     name: string;
     email: string;
@@ -29,6 +30,7 @@ export interface Category {
 }
 
 export interface Product {
+    [x: string]: Key | null | undefined;
     _id: string;
     name: string;
     description: string;

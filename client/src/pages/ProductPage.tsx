@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import { Link, useParams } from "react-router-dom"
 import {
@@ -6,6 +6,7 @@ import {
   CheckCircleIcon,
   HeartIcon,
   LeafIcon,
+  Loader2Icon,
   MinusIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -14,7 +15,7 @@ import {
   TruckIcon,
 } from "lucide-react"
 import type { Product } from "../types"
-import { dummyProducts } from "../assets/assets"
+import api from "../lib/api"
 import { useCart } from "../context/CartContext"
 import ProductCard from "../components/ProductCard"
 
@@ -26,7 +27,7 @@ type Review = {
   comment: string
 }
 
-// Sample reviews (replace with data from your API later)
+// Sample reviews (there is no reviews API yet, so these stay local)
 const SAMPLE_REVIEWS: Review[] = [
   {
     id: "r1",
@@ -58,6 +59,17 @@ const SAMPLE_REVIEWS: Review[] = [
   },
 ]
 
+// The backend has no "discount" field, so build it from the two prices
+const toProduct = (p: any): Product =>
+  ({
+    ...p,
+    id: p.id ?? p._id,
+    discount:
+      p.originalPrice > p.price
+        ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+        : 0,
+  }) as Product
+
 // read-only row of stars
 const Stars = ({ value, size = "size-4" }: { value: number; size?: string }) => (
   <div className="flex items-center gap-0.5" aria-label={`${value} out of 5 stars`}>
@@ -79,10 +91,9 @@ const ProductPage = () => {
   const { addToCart } = useCart()
   const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹"
 
-  const product = useMemo(
-    () => (dummyProducts as unknown as Product[]).find((p) => p._id === id),
-    [id]
-  )
+  const [product, setProduct] = useState<Product | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [relatedProducts, setRelatedProducts] = useState<Product[]>([])
 
   const [quantity, setQuantity] = useState(1)
   const [activeImage, setActiveImage] = useState(0)
@@ -95,14 +106,77 @@ const ProductPage = () => {
   const [formRating, setFormRating] = useState(5)
   const [formComment, setFormComment] = useState("")
 
-  // reset the page when you open a different product
+  // load the product from the backend
   useEffect(() => {
+    if (!id) return
+
+    let cancelled = false
+    setLoading(true)
+    setProduct(null)
     window.scrollTo({ top: 0 })
     setQuantity(1)
     setActiveImage(0)
     setWishlisted(false)
     setAdded(false)
+
+    api
+      .get(`/products/${id}`)
+      .then(({ data }) => {
+        if (!cancelled) setProduct(toProduct(data))
+      })
+      .catch(() => {
+        // 404 or a bad id: the "Product not found" screen shows
+        if (!cancelled) setProduct(null)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
   }, [id])
+
+  // related products: same category first, then fill with others
+  useEffect(() => {
+    if (!product) {
+      setRelatedProducts([])
+      return
+    }
+
+    let cancelled = false
+
+    const loadRelated = async () => {
+      try {
+        const same = await api.get("/products", {
+          params: { category: product.category, limit: 5 },
+        })
+        let list: Product[] = same.data.products
+          .map(toProduct)
+          .filter((p: Product) => p._id !== product._id)
+
+        // not enough in this category: fill with other products
+        if (list.length < 4) {
+          const more = await api.get("/products", { params: { limit: 8 } })
+          const used = new Set<string>([product._id, ...list.map((p) => p._id)])
+          const extra: Product[] = more.data.products
+            .map(toProduct)
+            .filter((p: Product) => !used.has(p._id))
+          list = [...list, ...extra]
+        }
+
+        if (!cancelled) setRelatedProducts(list.slice(0, 4))
+      } catch {
+        if (!cancelled) setRelatedProducts([])
+      }
+    }
+
+    loadRelated()
+
+    return () => {
+      cancelled = true
+    }
+  }, [product])
 
   // "Added to cart" tick goes away after 2 seconds
   useEffect(() => {
@@ -110,17 +184,6 @@ const ProductPage = () => {
     const timer = setTimeout(() => setAdded(false), 2000)
     return () => clearTimeout(timer)
   }, [added])
-
-  // related products: same category first, then fill with others
-  const relatedProducts = useMemo(() => {
-    if (!product) return []
-    const others = (dummyProducts as unknown as Product[]).filter(
-      (p) => p._id !== product._id
-    )
-    const sameCategory = others.filter((p) => p.category === product.category)
-    const rest = others.filter((p) => p.category !== product.category)
-    return [...sameCategory, ...rest].slice(0, 4)
-  }, [product])
 
   // review summary numbers
   const averageRating = reviews.length
@@ -148,6 +211,15 @@ const ProductPage = () => {
     setFormName("")
     setFormRating(5)
     setFormComment("")
+  }
+
+  // loading
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <Loader2Icon className="size-8 animate-spin text-app-green" />
+      </div>
+    )
   }
 
   // product not found

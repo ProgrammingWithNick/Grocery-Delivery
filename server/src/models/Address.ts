@@ -9,8 +9,9 @@ const addressSchema = new Schema(
     state: { type: String, required: true },
     zip: { type: String, required: true },
     isDefault: { type: Boolean, default: false },
-    lat: { type: Number, required: true },
-    lng: { type: Number, required: true },
+    // optional: filled when the customer shares their location
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null },
   },
   { timestamps: true }
 );

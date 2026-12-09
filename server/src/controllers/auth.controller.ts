@@ -111,3 +111,18 @@ export const getMe = async (req: AuthRequest, res: Response) => {
   if (!user) return res.status(404).json({ message: "User not found" });
   res.json(user);
 };
+
+export const updateProfile = async (req: AuthRequest, res: Response) => {
+  const update: Record<string, string> = {};
+
+  if (req.body.name !== undefined) {
+    const name = String(req.body.name).trim();
+    if (!name) return res.status(400).json({ message: "Name cannot be empty" });
+    update.name = name;
+  }
+  if (req.body.phone !== undefined) update.phone = String(req.body.phone).trim();
+
+  const user = await User.findByIdAndUpdate(req.userId, update, { new: true }).select("-password");
+  if (!user) return res.status(404).json({ message: "User not found" });
+  res.json(user);
+};

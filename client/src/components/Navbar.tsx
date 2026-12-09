@@ -16,12 +16,7 @@ import {
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { useCart } from "../context/CartContext"
-
-type User = {
-  name: string
-  email: string
-  isAdmin: boolean
-}
+import { useAuth } from "../hooks/useAuth"
 
 type MenuItem = {
   to: string
@@ -30,12 +25,7 @@ type MenuItem = {
 }
 
 const Navbar = () => {
-  // Dummy data - replace with your real auth / cart state
-  const user = {
-    name: "John Doe",
-    email: "john.doe@example.com",
-    isAdmin: true,
-  } as User | null
+  const { user, logout } = useAuth()
   const { cartCount, setIsCartOpen } = useCart()
 
   const [searchQuery, setSearchQuery] = useState("")
@@ -53,7 +43,7 @@ const Navbar = () => {
     { to: "/addresses", label: "Addresses", icon: MapPinIcon },
     { to: "/products", label: "Products", icon: ShoppingBagIcon },
     { to: "/deals", label: "Deals", icon: TagIcon },
-    ...(user?.isAdmin
+    ...(user?.role === "admin"
       ? [{ to: "/admin/products", label: "Admin Dashboard", icon: LayoutDashboardIcon }]
       : []),
   ]
@@ -88,7 +78,7 @@ const Navbar = () => {
   }
 
   const handleLogout = () => {
-    // Replace with your real logout logic
+    logout()
     setUserMenuOpen(false)
     setMobileMenuOpen(false)
     navigate("/login")

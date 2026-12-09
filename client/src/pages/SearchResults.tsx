@@ -3,8 +3,9 @@ import type { FormEvent } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { SearchIcon, SearchXIcon, XIcon } from "lucide-react"
 import type { Product } from "../types"
-import { categoriesData, dummyProducts } from "../assets/assets"
+import { categoriesData } from "../assets/assets"
 import ProductCard from "../components/ProductCard"
+import api from "../lib/api"
 
 const PAGE_SIZE = 8
 
@@ -16,6 +17,13 @@ const SORT_OPTIONS = [
   { value: "price-desc", label: "Price: High to Low" },
   { value: "rating", label: "Top Rated" },
 ]
+
+// page sort names -> backend sort names
+const SORT_MAP: Record<string, string> = {
+  "price-asc": "priceLow",
+  "price-desc": "priceHigh",
+  rating: "rating",
+}
 
 const SearchResults = () => {
   const [params, setParams] = useSearchParams()
@@ -30,49 +38,86 @@ const SearchResults = () => {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
 
   // keep the search box in sync with the URL (back / forward buttons)
-  useEffect(() => {
-    setInput(query)
-  }, [query])
+ // run the search on the backend
+useEffect(() => {
+  setVisibleCount(PAGE_SIZE)
+
+  if (!query) {
+    setResults([])
+    setLoading(false)
+    return
+  }
+
+  let cancelled = false
+  setLoading(true)
+
+  // small delay so fast typing does not send a request for every letter
+  const timer = setTimeout(() => {
+    api
+      .get("/products", {
+        params: { search: query, sort: SORT_MAP[sort] || undefined, limit: 100 },
+      })
+      .then(({ data }) => {
+        if (cancelled) return
+        // MongoDB sends "_id", so copy it to "id" for the rest of the frontend
+        setResults(data.products.map((p: any) => ({ ...p, id: p.id ?? p._id })) as Product[])
+      })
+      .catch((err) => {
+        if (cancelled) return
+        console.error("Search failed:", err)
+        setResults([])
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+  }, 300)
+
+  return () => {
+    cancelled = true
+    clearTimeout(timer)
+  }
+}, [query, sort])
 
   // run the search (swap the body for a real API call later)
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE)
+ // run the search on the backend
+useEffect(() => {
+  setVisibleCount(PAGE_SIZE)
 
-    if (!query) {
-      setResults([])
-      setLoading(false)
-      return
-    }
+  if (!query) {
+    setResults([])
+    setLoading(false)
+    return
+  }
 
-    let cancelled = false
-    setLoading(true)
+  let cancelled = false
+  setLoading(true)
 
-    const timer = setTimeout(() => {
-      const q = query.toLowerCase()
-
-      let found = (dummyProducts as unknown as Product[]).filter((p) => {
-        const extra = p as unknown as { description?: string }
-        return (
-          p.name.toLowerCase().includes(q) ||
-          String(p.category ?? "").toLowerCase().includes(q) ||
-          (extra.description ?? "").toLowerCase().includes(q)
-        )
+  // small delay so fast typing does not send a request for every letter
+  const timer = setTimeout(() => {
+    api
+      .get("/products", {
+        params: { search: query, sort: SORT_MAP[sort] || undefined, limit: 100 },
       })
+      .then(({ data }) => {
+        if (cancelled) return
+        // MongoDB sends "_id", so copy it to "id" for the rest of the frontend
+        setResults(data.products.map((p: any) => ({ ...p, id: p.id ?? p._id })) as Product[])
+      })
+      .catch((err) => {
+        if (cancelled) return
+        console.error("Search failed:", err)
+        setResults([])
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+  }, 300)
 
-      if (sort === "price-asc") found = [...found].sort((a, b) => a.price - b.price)
-      if (sort === "price-desc") found = [...found].sort((a, b) => b.price - a.price)
-      if (sort === "rating") found = [...found].sort((a, b) => b.rating - a.rating)
-
-      if (cancelled) return
-      setResults(found)
-      setLoading(false)
-    }, 300)
-
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [query, sort])
+  return () => {
+    cancelled = true
+    clearTimeout(timer)
+  }
+}, [query, sort])
 
   const runSearch = (term: string, keepSort = true) => {
     const next = new URLSearchParams()

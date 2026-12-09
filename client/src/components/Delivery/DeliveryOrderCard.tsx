@@ -12,7 +12,7 @@ interface DeliveryOrderCardProps {
 
 export default function DeliveryOrderCard({ order, tab, handleUpdateStatus, setOtpModal, setCancelModal }: DeliveryOrderCardProps) {
 
-    const currency = import.meta.env.VITE_CURRENCY_SYMBOL || "$";
+    const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹"
 
     const user = typeof order.user === "object" ? order.user : { name: "Customer", email: "", phone: "" };
 
@@ -26,7 +26,7 @@ export default function DeliveryOrderCard({ order, tab, handleUpdateStatus, setO
                         {order.status}
                     </span>
                 </div>
-                <span className="text-sm font-semibold text-zinc-900">{currency}{order.total.toFixed(2)}</span>
+                <span className="text-sm font-semibold text-zinc-900">{currencySymbol}{order.total.toFixed(2)}</span>
             </div>
 
             {/* Body */}

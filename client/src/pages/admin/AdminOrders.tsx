@@ -3,53 +3,99 @@ import { TruckIcon } from "lucide-react";
 import toast from "react-hot-toast";
 import type { DeliveryPartner } from "../../types";
 import Loading from "../../components/Loading";
-import { dummyDashboardOrdersData, dummyDeliveryPartnerData } from "../../assets/assets";
+import api, { getErrorMessage } from "../../lib/api";
+
+// must match the statuses the backend accepts
+const STATUS_OPTIONS = ["Placed", "Confirmed", "Preparing", "Out for Delivery", "Delivered", "Cancelled"];
+
+const STATUS_COLORS: Record<string, string> = {
+    Placed: "bg-blue-100 text-blue-800",
+    Confirmed: "bg-amber-100 text-amber-800",
+    Preparing: "bg-indigo-100 text-indigo-800",
+    "Out for Delivery": "bg-purple-100 text-purple-800",
+    Delivered: "bg-green-100 text-green-800",
+    Cancelled: "bg-red-100 text-red-800",
+};
+
+// the backend names these "userId" and "deliveryPartnerId" (populated), the table uses "user" and "deliveryPartner"
+const normalizeOrder = (o: any) => ({
+    ...o,
+    user: o.userId && typeof o.userId === "object" ? o.userId : null,
+    deliveryPartner: o.deliveryPartnerId && typeof o.deliveryPartnerId === "object" ? o.deliveryPartnerId : null,
+});
 
 export default function AdminOrders() {
 
-    const currency = import.meta.env.VITE_CURRENCY_SYMBOL || "$";
+    const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹"
 
     const [orders, setOrders] = useState<any[]>([]);
     const [partners, setPartners] = useState<DeliveryPartner[]>([]);
     const [loading, setLoading] = useState(true);
     const [assignModal, setAssignModal] = useState<string | null>(null);
     const [selectedPartner, setSelectedPartner] = useState("");
-
-    const fetchOrders = async () => {
-        setOrders(dummyDashboardOrdersData)
-        setTimeout(() => setLoading(false), 1000)
-    };
-
-    const fetchPartners = async () => {
-        setPartners(dummyDeliveryPartnerData as any)
-        setTimeout(() => setLoading(false), 1000)
-    };
+    const [assigning, setAssigning] = useState(false);
+    const [updatingId, setUpdatingId] = useState<string | null>(null);
 
     useEffect(() => {
-        fetchOrders();
-        fetchPartners();
+        let cancelled = false;
+
+        Promise.all([api.get("/orders/all"), api.get("/admin/partners")])
+            .then(([ordersRes, partnersRes]) => {
+                if (cancelled) return;
+                setOrders(ordersRes.data.map(normalizeOrder));
+                // only active partners can be assigned
+                setPartners((partnersRes.data as DeliveryPartner[]).filter((p) => p.isActive));
+            })
+            .catch((err) => {
+                if (!cancelled) toast.error(getErrorMessage(err));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const handleStatusChange = async (id: string, newStatus: string) => {
-        console.log(id, newStatus);
+        // Delivered and Cancelled can not be undone
+        if (
+            (newStatus === "Delivered" || newStatus === "Cancelled") &&
+            !window.confirm(`Mark this order as ${newStatus}? This cannot be changed later.`)
+        ) {
+            return;
+        }
+
+        setUpdatingId(id);
+        try {
+            const { data } = await api.put(`/orders/${id}/status`, { status: newStatus });
+            setOrders((prev) => prev.map((o) => (o._id === id ? { ...o, status: data.status } : o)));
+            toast.success(`Order marked as ${newStatus}`);
+        } catch (err) {
+            toast.error(getErrorMessage(err));
+        } finally {
+            setUpdatingId(null);
+        }
     };
 
     const handleAssign = async () => {
         if (!assignModal || !selectedPartner) return;
-        toast.success("Delivery partner assigned!");
-        setAssignModal(null);
-        setSelectedPartner("");
-    };
 
-    const statusOptions = ["Placed", "Confirmed", "Assigned", "Packed", "Out for Delivery", "Delivered", "Cancelled"];
-    const statusColors: any = {
-        Placed: "bg-blue-100 text-blue-800",
-        Confirmed: "bg-amber-100 text-amber-800",
-        Assigned: "bg-indigo-100 text-indigo-800",
-        Packed: "bg-cyan-100 text-cyan-800",
-        "Out for Delivery": "bg-purple-100 text-purple-800",
-        Delivered: "bg-green-100 text-green-800",
-        Cancelled: "bg-red-100 text-red-800",
+        setAssigning(true);
+        try {
+            const { data } = await api.put(`/admin/orders/${assignModal}/assign`, { partnerId: selectedPartner });
+            setOrders((prev) =>
+                prev.map((o) => (o._id === assignModal ? { ...o, deliveryPartner: data.deliveryPartner } : o))
+            );
+            toast.success("Delivery partner assigned!");
+            setAssignModal(null);
+            setSelectedPartner("");
+        } catch (err) {
+            toast.error(getErrorMessage(err));
+        } finally {
+            setAssigning(false);
+        }
     };
 
     if (loading) return <Loading />
@@ -77,45 +123,52 @@ export default function AdminOrders() {
                                     <td colSpan={5} className="px-6 py-8 text-center text-zinc-500">No orders found.</td>
                                 </tr>
                             ) : (
-                                orders.map((order: any) => (
-                                    <tr key={order._id} className="hover:bg-zinc-50/50 transition-colors">
-                                        <td className="px-6 py-4">
-                                            <p className="font-semibold text-zinc-900">#{order._id.slice(-6)}</p>
-                                            <p className="text-xs text-zinc-500">{new Date(order.createdAt).toLocaleString()}</p>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <p className="font-medium text-zinc-900">{order.user?.name || "Unknown User"}</p>
-                                            <p className="text-xs text-zinc-500">{order.user?.email || "No email"}</p>
-                                        </td>
-                                        <td className="px-6 py-4 font-medium">{currency}{order.total.toFixed(2)}</td>
-                                        <td className="px-6 py-4">
-                                            {order.deliveryPartner ? (
-                                                <div className="flex items-center gap-2">
-                                                    <div className="size-6 rounded-full bg-app-green flex-center">
-                                                        <span className="text-white text-[10px] font-semibold">{order.deliveryPartner.name?.charAt(0)}</span>
+                                orders.map((order: any) => {
+                                    const isFinal = order.status === "Delivered" || order.status === "Cancelled";
+
+                                    return (
+                                        <tr key={order._id} className="hover:bg-zinc-50/50 transition-colors">
+                                            <td className="px-6 py-4">
+                                                <p className="font-semibold text-zinc-900">#{order._id.slice(-6)}</p>
+                                                <p className="text-xs text-zinc-500">{new Date(order.createdAt).toLocaleString()}</p>
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <p className="font-medium text-zinc-900">{order.user?.name || "Unknown User"}</p>
+                                                <p className="text-xs text-zinc-500">{order.user?.email || "No email"}</p>
+                                            </td>
+                                            <td className="px-6 py-4 font-medium">{currencySymbol}{order.total.toFixed(2)}</td>
+                                            <td className="px-6 py-4">
+                                                {order.deliveryPartner ? (
+                                                    <div className="flex items-center gap-2">
+                                                        <div className="size-6 rounded-full bg-app-green flex-center">
+                                                            <span className="text-white text-[10px] font-semibold">{order.deliveryPartner.name?.charAt(0)}</span>
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-xs font-medium text-zinc-900">{order.deliveryPartner.name}</p>
+                                                            <p className="text-[10px] text-zinc-500">{order.deliveryPartner.phone}</p>
+                                                        </div>
                                                     </div>
-                                                    <div>
-                                                        <p className="text-xs font-medium text-zinc-900">{order.deliveryPartner.name}</p>
-                                                        <p className="text-[10px] text-zinc-500">{order.deliveryPartner.phone}</p>
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <button onClick={() => { setAssignModal(order._id); setSelectedPartner(""); }} className="px-3 py-1.5 text-xs font-medium bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100 transition-colors flex items-center gap-1">
-                                                    <TruckIcon className="size-3" /> Assign
-                                                </button>
-                                            )}
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <select
-                                                value={order.status}
-                                                onChange={(e) => handleStatusChange(order._id, e.target.value)}
-                                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border-r-8 border-transparent outline-none cursor-pointer leading-tight ${statusColors[order.status] || "bg-zinc-100 text-zinc-800"}`}
-                                            >
-                                                {statusOptions.map((s) => (<option key={s} value={s}>{s}</option>))}
-                                            </select>
-                                        </td>
-                                    </tr>
-                                ))
+                                                ) : isFinal ? (
+                                                    <span className="text-xs text-zinc-400">—</span>
+                                                ) : (
+                                                    <button onClick={() => { setAssignModal(order._id); setSelectedPartner(""); }} className="px-3 py-1.5 text-xs font-medium bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100 transition-colors flex items-center gap-1">
+                                                        <TruckIcon className="size-3" /> Assign
+                                                    </button>
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <select
+                                                    value={order.status}
+                                                    disabled={isFinal || updatingId === order._id}
+                                                    onChange={(e) => handleStatusChange(order._id, e.target.value)}
+                                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border-r-8 border-transparent outline-none cursor-pointer leading-tight disabled:cursor-not-allowed disabled:opacity-70 ${STATUS_COLORS[order.status] || "bg-zinc-100 text-zinc-800"}`}
+                                                >
+                                                    {STATUS_OPTIONS.map((s) => (<option key={s} value={s}>{s}</option>))}
+                                                </select>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
@@ -149,7 +202,9 @@ export default function AdminOrders() {
                             )}
                             <div className="flex gap-2">
                                 <button onClick={() => setAssignModal(null)} className="flex-1 py-2.5 text-sm font-medium text-zinc-600 bg-zinc-100 rounded-xl hover:bg-zinc-200 transition-colors">Cancel</button>
-                                <button onClick={handleAssign} disabled={!selectedPartner} className="flex-1 py-2.5 text-sm font-medium text-white bg-app-green rounded-xl hover:bg-app-green-light transition-colors disabled:opacity-50">Assign</button>
+                                <button onClick={handleAssign} disabled={!selectedPartner || assigning} className="flex-1 py-2.5 text-sm font-medium text-white bg-app-green rounded-xl hover:bg-app-green-light transition-colors disabled:opacity-50">
+                                    {assigning ? "Assigning..." : "Assign"}
+                                </button>
                             </div>
                         </div>
                     </div>

@@ -1,30 +1,22 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import type { Order } from '../types'
-import { dummyDashboardOrdersData } from '../assets/assets'
-import { ArrowLeftIcon, PhoneIcon } from 'lucide-react'
+import api, { getErrorMessage } from '../lib/api'
+import { ArrowLeftIcon, Loader2Icon, PhoneIcon } from 'lucide-react'
 import OrderOTP from '../components/OrderTracking/OrderOTP'
 import LiveMap from '../components/OrderTracking/LiveMap'
 import OrderTimeLine from '../components/OrderTracking/OrderTimeLine'
 
 type Status = 'placed' | 'out-for-delivery' | 'delivered' | 'cancelled'
 
-// Reads any spelling: "Out for Delivery", "out_for_delivery", "Delivered", "Cancelled"...
+// Backend statuses: Placed, Confirmed, Preparing, Out for Delivery, Delivered, Cancelled
 const getStatus = (value: unknown): Status => {
   const s = String(value ?? '').toLowerCase()
-  if (s.includes('cancel')) return 'cancelled'
-  if (s.includes('delivered')) return 'delivered'
-  if (['out', 'deliver', 'ship', 'transit', 'dispatch', 'on the way'].some((w) => s.includes(w))) {
-    return 'out-for-delivery'
-  }
-  return 'placed'
-}
-
-const STATUS_LABEL: Record<Status, string> = {
-  placed: 'Placed',
-  'out-for-delivery': 'Out for delivery',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
+  if (s === 'cancelled') return 'cancelled'
+  if (s === 'delivered') return 'delivered'
+  if (s === 'out for delivery') return 'out-for-delivery'
+  return 'placed' // Placed, Confirmed, Preparing
 }
 
 const STATUS_STYLE: Record<Status, string> = {
@@ -34,20 +26,109 @@ const STATUS_STYLE: Record<Status, string> = {
   cancelled: 'bg-red-500',
 }
 
+const POLL_MS = 7000 // how often the live location refreshes
+
 const money = (value: unknown) => Number(value ?? 0).toFixed(2)
+
+// the backend sends the partner as "deliveryPartnerId" (populated), the page uses "deliveryPartner"
+const normalizeOrder = (o: any): Order =>
+  ({
+    ...o,
+    deliveryPartner:
+      o.deliveryPartnerId && typeof o.deliveryPartnerId === 'object' ? o.deliveryPartnerId : null,
+  }) as Order
 
 const OrderTracking = () => {
   const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || '₹'
   const { id } = useParams()
   const navigate = useNavigate()
 
-  // set this when live GPS data arrives from your backend (LiveMap reads it)
-  const [liveLocation] = useState<{ lat: number; lng: number } | null>(null)
+  const [order, setOrder] = useState<Order | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [cancelling, setCancelling] = useState(false)
+  const [liveLocation, setLiveLocation] = useState<{ lat: number; lng: number } | null>(null)
 
-  const order = useMemo(
-    () => (dummyDashboardOrdersData.find((o) => o._id === id) as unknown as Order | undefined) ?? null,
-    [id]
-  )
+  const rawStatus = order?.status
+  const isFinal = rawStatus === 'Delivered' || rawStatus === 'Cancelled'
+  const hasOrder = Boolean(order)
+
+  // load the order
+  useEffect(() => {
+    if (!id) return
+
+    let cancelled = false
+    setLoading(true)
+
+    api
+      .get(`/orders/${id}`)
+      .then(({ data }) => {
+        if (cancelled) return
+        setOrder(normalizeOrder(data))
+        setLiveLocation(data.liveLocation ?? null)
+      })
+      .catch(() => {
+        // 404 or a bad id: the "Order not found" screen shows
+        if (!cancelled) setOrder(null)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+
+  // refresh status and live location every few seconds until the order is finished
+  useEffect(() => {
+    if (!id || !hasOrder || isFinal) return
+
+    const timer = setInterval(async () => {
+      if (document.hidden) return // do not poll while the tab is in the background
+      try {
+        const { data } = await api.get(`/orders/${id}/track`)
+        setLiveLocation(data.liveLocation ?? null)
+        setOrder((prev) =>
+          prev
+            ? ({
+                ...prev,
+                status: data.status,
+                statusHistory: data.statusHistory,
+                deliveryPartner: data.deliveryPartner ?? prev.deliveryPartner,
+              } as Order)
+            : prev
+        )
+      } catch {
+        // ignore one failed refresh, the next one will try again
+      }
+    }, POLL_MS)
+
+    return () => clearInterval(timer)
+  }, [id, hasOrder, isFinal])
+
+  const handleCancel = async () => {
+    if (!window.confirm('Cancel this order?')) return
+    setCancelling(true)
+    try {
+      const { data } = await api.put(`/orders/${id}/cancel`)
+      setOrder(normalizeOrder(data))
+      setLiveLocation(null)
+      toast.success('Order cancelled')
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  // loading
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2Icon className="size-8 animate-spin text-app-green" />
+      </div>
+    )
+  }
 
   // order not found
   if (!order) {
@@ -69,11 +150,7 @@ const OrderTracking = () => {
   const items = order.items ?? []
   const partner = order.deliveryPartner
   const address = order.shippingAddress
-
-  // Demo fallback: a real order should come with a deliveryOtp from your backend.
-  const deliveryOtp =
-    (order as unknown as { deliveryOtp?: string | number }).deliveryOtp ??
-    String((parseInt(String(order._id).slice(-4), 16) || 0) % 10000).padStart(4, '0')
+  const deliveryOtp = String((order as unknown as { deliveryOtp?: string }).deliveryOtp ?? '')
 
   return (
     <div className="min-h-screen bg-app-light p-4 sm:p-6">
@@ -102,18 +179,29 @@ const OrderTracking = () => {
             </p>
           </div>
 
-          <span
-            className={`self-start sm:self-auto px-4 py-2 rounded-full text-sm sm:text-base text-white font-semibold ${STATUS_STYLE[status]}`}
-          >
-            {STATUS_LABEL[status]}
-          </span>
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            {order.status === 'Placed' && (
+              <button
+                onClick={handleCancel}
+                disabled={cancelling}
+                className="px-4 py-2 rounded-full text-sm font-semibold text-red-600 border border-red-200 hover:bg-red-50 disabled:opacity-50 transition-colors"
+              >
+                {cancelling ? 'Cancelling...' : 'Cancel order'}
+              </button>
+            )}
+            <span
+              className={`px-4 py-2 rounded-full text-sm sm:text-base text-white font-semibold ${STATUS_STYLE[status]}`}
+            >
+              {order.status}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
           {/* left side - timeline + map area */}
           <div className="lg:col-span-2 space-y-4 sm:space-y-6">
-            {/* otp card */}
-            <OrderOTP order={{ ...order, deliveryOtp }} />
+            {/* otp card: only while the order is active */}
+            {!isFinal && <OrderOTP order={{ ...order, deliveryOtp }} />}
 
             {/* live tracking map */}
             <LiveMap order={order} liveLocation={liveLocation} />

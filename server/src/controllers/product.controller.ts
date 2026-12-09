@@ -1,65 +1,110 @@
 import { Request, Response } from "express";
 import { Product } from "../models/index.js";
 
+// Escapes special characters so a search like "a(b" cannot break the database query
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // ============================================================
 // GET /api/products
 // Public. List products with search, filter, sort and pagination.
 // Query examples:
-//   ?search=milk
+//   ?search=milk          (matches name, category or description)
 //   ?category=Fruits
 //   ?organic=true
-//   ?sort=priceLow   (priceLow | priceHigh | rating | newest)
+//   ?minPrice=50&maxPrice=200
+//   ?sort=priceLow        (priceLow | priceHigh | rating | newest | discount)
 //   ?page=2&limit=10
 // ============================================================
 export const getProducts = async (req: Request, res: Response) => {
-  const { search, category, organic, sort, page = "1", limit = "20" } = req.query;
+  const { search, category, organic, sort, minPrice, maxPrice, page = "1", limit = "20" } = req.query;
 
-  // Build the database filter from the query params
   const filter: Record<string, any> = {};
-  if (search) filter.name = { $regex: String(search), $options: "i" }; // case-insensitive name search
-  if (category) filter.category = String(category);                     // exact category match
-  if (organic === "true") filter.isOrganic = true;                      // only organic products
 
-  // Map the sort name from the URL to a MongoDB sort (1 = low to high, -1 = high to low)
+  // CHANGED: search now checks name, category and description
+  if (search) {
+    const rx = { $regex: escapeRegex(String(search)), $options: "i" };
+    filter.$or = [{ name: rx }, { category: rx }, { description: rx }];
+  }
+
+  // exact category name, ignoring upper/lower case
+  if (category) filter.category = { $regex: `^${escapeRegex(String(category))}$`, $options: "i" };
+  if (organic === "true") filter.isOrganic = true;
+
+  // price range
+  const min = Number(minPrice);
+  const max = Number(maxPrice);
+  if (minPrice && Number.isFinite(min)) filter.price = { ...filter.price, $gte: min };
+  if (maxPrice && Number.isFinite(max)) filter.price = { ...filter.price, $lte: max };
+
   const sortMap: Record<string, any> = {
     priceLow: { price: 1 },
     priceHigh: { price: -1 },
     rating: { rating: -1 },
     newest: { createdAt: -1 },
   };
-  const sortBy = sortMap[String(sort)] || { createdAt: -1 }; // default: newest first
 
-  // Pagination: page is at least 1, limit is between 1 and 100
   const pageNum = Math.max(parseInt(String(page)) || 1, 1);
   const limitNum = Math.min(Math.max(parseInt(String(limit)) || 20, 1), 100);
+  const skip = (pageNum - 1) * limitNum;
 
-  // Get the products and the total count at the same time
-  const [products, total] = await Promise.all([
-    Product.find(filter).sort(sortBy).skip((pageNum - 1) * limitNum).limit(limitNum),
-    Product.countDocuments(filter),
-  ]);
+  let productsQuery: Promise<any[]>;
 
-  res.json({
-    products,
-    total,
-    page: pageNum,
-    pages: Math.ceil(total / limitNum),
-  });
+  if (sort === "discount") {
+    // biggest discount percent first
+    productsQuery = Product.aggregate([
+      { $match: filter },
+      {
+        $addFields: {
+          discountPercent: {
+            $cond: [
+              { $gt: ["$originalPrice", "$price"] },
+              { $multiply: [{ $divide: [{ $subtract: ["$originalPrice", "$price"] }, "$originalPrice"] }, 100] },
+              0,
+            ],
+          },
+        },
+      },
+      { $sort: { discountPercent: -1, _id: 1 } },
+      { $skip: skip },
+      { $limit: limitNum },
+    ]);
+  } else {
+    const sortBy = sortMap[String(sort)] || { createdAt: -1 };
+    productsQuery = Product.find(filter).sort(sortBy).skip(skip).limit(limitNum).lean();
+  }
+
+  const [products, total] = await Promise.all([productsQuery, Product.countDocuments(filter)]);
+
+  res.json({ products, total, page: pageNum, pages: Math.ceil(total / limitNum) });
 };
 
 // ============================================================
 // GET /api/products/flash-deals
-// Public. Products that are in stock and really have a discount
-// (originalPrice is higher than price). Highest original price first, max 20.
+// Public. In-stock products that really have a discount
+// (originalPrice is higher than price). Biggest discount percent first. Max 12.
 // ============================================================
 export const getFlashDeals = async (_req: Request, res: Response) => {
-  const products = await Product.find({
-    stock: { $gt: 0 },                                // in stock
-    originalPrice: { $gt: 0 },                        // has an original price
-    $expr: { $gt: ["$originalPrice", "$price"] },     // original price is higher than selling price
-  })
-    .sort({ originalPrice: -1 })
-    .limit(20);
+  const products = await Product.aggregate([
+    {
+      $match: {
+        stock: { $gt: 0 },
+        originalPrice: { $gt: 0 },
+        $expr: { $gt: ["$originalPrice", "$price"] },
+      },
+    },
+    {
+      $addFields: {
+        discount: {
+          $round: [
+            { $multiply: [{ $divide: [{ $subtract: ["$originalPrice", "$price"] }, "$originalPrice"] }, 100] },
+            0,
+          ],
+        },
+      },
+    },
+    { $sort: { discount: -1, _id: 1 } },
+    { $limit: 12 },
+  ]);
 
   res.json(products);
 };

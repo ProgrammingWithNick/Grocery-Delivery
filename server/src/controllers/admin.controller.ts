@@ -17,6 +17,7 @@ export const getDashboard = async (_req: AuthRequest, res: Response) => {
   const [
     totalUsers,
     totalProducts,
+    outOfStock,
     totalPartners,
     totalOrders,
     todayOrders,
@@ -27,6 +28,7 @@ export const getDashboard = async (_req: AuthRequest, res: Response) => {
   ] = await Promise.all([
     User.countDocuments({ role: "user" }),
     Product.countDocuments(),
+    Product.countDocuments({ stock: { $lte: 0 } }),
     DeliveryPartner.countDocuments(),
     Order.countDocuments(),
     Order.countDocuments({ createdAt: { $gte: startOfToday } }),
@@ -54,6 +56,7 @@ export const getDashboard = async (_req: AuthRequest, res: Response) => {
   res.json({
     totalUsers,
     totalProducts,
+    outOfStock,
     totalPartners,
     totalOrders,
     todayOrders,
@@ -183,4 +186,45 @@ export const deletePartner = async (req: AuthRequest, res: Response) => {
 
   await Order.updateMany({ deliveryPartnerId: id }, { deliveryPartnerId: null });
   res.json({ message: "Partner deleted" });
+};
+
+// ============================================================
+// PUT /api/admin/orders/:id/assign
+// Body: { "partnerId": "..." }
+// Admin gives an order to a delivery partner.
+// ============================================================
+export const assignPartnerToOrder = async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  const { partnerId } = req.body;
+
+  if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: "Order not found" });
+  if (!mongoose.isValidObjectId(partnerId)) {
+    return res.status(400).json({ message: "A valid partnerId is required" });
+  }
+
+  const partner = await DeliveryPartner.findById(partnerId).select("name phone vehicleType isActive");
+  if (!partner) return res.status(404).json({ message: "Partner not found" });
+  if (!partner.isActive) return res.status(400).json({ message: "This partner is disabled" });
+
+  // a finished order can not be given to anyone
+  const order = await Order.findOneAndUpdate(
+    { _id: id, status: { $nin: ["Delivered", "Cancelled"] } },
+    { deliveryPartnerId: partner._id, liveLocation: null },
+    { new: true }
+  ).select("status");
+
+  if (!order) {
+    return res.status(400).json({ message: "Order not found, or it is already Delivered or Cancelled" });
+  }
+
+  res.json({
+    orderId: order._id,
+    status: order.status,
+    deliveryPartner: {
+      _id: partner._id,
+      name: partner.name,
+      phone: partner.phone,
+      vehicleType: partner.vehicleType,
+    },
+  });
 };

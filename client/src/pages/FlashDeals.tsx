@@ -8,8 +8,8 @@ import {
   ZapIcon,
 } from "lucide-react"
 import type { Product } from "../types"
-import { dummyProducts } from "../assets/assets"
 import ProductCard from "../components/ProductCard"
+import api from "../lib/api"
 
 // seconds left until midnight (deals "reset" every day)
 const secondsUntilMidnight = () => {
@@ -32,20 +32,30 @@ const FlashDeals = () => {
   const [loading, setLoading] = useState(true)
   const [secondsLeft, setSecondsLeft] = useState(secondsUntilMidnight)
 
-  // load deals (swap for a real API call later)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const deals = (dummyProducts as unknown as Product[])
-        .filter((p) => (p as unknown as { stock?: number }).stock === undefined || (p as unknown as { stock: number }).stock > 0)
-        .sort((a, b) => (b.discount || 0) - (a.discount || 0))
-        .slice(0, 12)
+  // load deals from the backend
+useEffect(() => {
+  let cancelled = false
 
-      setProducts(deals)
-      setLoading(false)
-    }, 600)
+  api
+    .get("/products/flash-deals")
+    .then(({ data }) => {
+      if (cancelled) return
+      // MongoDB sends "_id", so copy it to "id" for the rest of the frontend
+      setProducts((data as any[]).map((p) => ({ ...p, id: p.id ?? p._id })) as Product[])
+    })
+    .catch((err) => {
+      if (cancelled) return
+      console.error("Failed to load deals:", err)
+      setProducts([])
+    })
+    .finally(() => {
+      if (!cancelled) setLoading(false)
+    })
 
-    return () => clearTimeout(timer)
-  }, [])
+  return () => {
+    cancelled = true
+  }
+}, [])
 
   // countdown
   useEffect(() => {

@@ -25,21 +25,33 @@ import DeliveryDashboard from "./pages/delivery/DeliveryDashboard"
 const App = () => {
   return (
     <>
-      <Toaster position="top-right" toastOptions={{ duration: 3000, style: { background: '#333', color: '#fff', backgroundColor: '#1B3022', borderRadius: '12px', fontSize: '14px' } }} />
-
-
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          duration: 3000,
+          style: {
+            background: "#333",
+            color: "#fff",
+            backgroundColor: "#1B3022",
+            borderRadius: "12px",
+            fontSize: "14px",
+          },
+        }}
+      />
 
       <Routes>
         {/* Auth pages - no navbar footer */}
         <Route path="/login" element={<Login />} />
+
         {/* main pages - with navbar footer */}
-        <Route path="/" element={<AppLayout />} >
+        <Route path="/" element={<AppLayout />}>
           <Route index element={<Home />} />
           <Route path="products" element={<Products />} />
           <Route path="products/:id" element={<ProductPage />} />
           <Route path="search" element={<SearchResults />} />
           <Route path="deals" element={<FlashDeals />} />
 
+          {/* needs login */}
           <Route element={<ProtectedRoute />}>
             <Route path="checkout" element={<Checkout />} />
             <Route path="orders" element={<MyOrders />} />
@@ -48,23 +60,24 @@ const App = () => {
           </Route>
         </Route>
 
-        {/* admin pages */}
-        <Route path='/admin' element={<AdminLayout />} >
-          <Route index element={<AdminDashboard />} />
-          <Route path="products" element={<AdminProducts />} />
-          <Route path="products/new" element={<AdminProductForm />} />
-          <Route path="products/:id/edit" element={<AdminProductForm />} />
-          <Route path="orders" element={<AdminOrders />} />
-          <Route path="delivery-partners" element={<AdminDeliveryPartners />} />
+        {/* admin pages - needs login + admin role */}
+        <Route element={<ProtectedRoute adminOnly />}>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminDashboard />} />
+            <Route path="products" element={<AdminProducts />} />
+            <Route path="products/new" element={<AdminProductForm />} />
+            <Route path="products/:id/edit" element={<AdminProductForm />} />
+            <Route path="orders" element={<AdminOrders />} />
+            <Route path="delivery-partners" element={<AdminDeliveryPartners />} />
+          </Route>
         </Route>
+
         {/* delivery partners */}
         <Route path="/delivery/login" element={<DeliveryLogin />} />
-        <Route path="/delivery" element={<DeliveryLayout />} >
+        <Route path="/delivery" element={<DeliveryLayout />}>
           <Route index element={<DeliveryDashboard />} />
         </Route>
       </Routes>
-
-
     </>
   )
 }

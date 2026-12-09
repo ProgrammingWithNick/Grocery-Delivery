@@ -17,9 +17,9 @@ export const getAddresses = async (req: AuthRequest, res: Response) => {
 };
 
 export const createAddress = async (req: AuthRequest, res: Response) => {
-  const { label, address, city, state, zip, lat, lng } = req.body;
-  if (!label || !address || !city || !state || !zip || lat == null || lng == null) {
-    return res.status(400).json({ message: "label, address, city, state, zip, lat and lng are required" });
+  const { label, address, city, state, zip } = req.body;
+  if (!label || !address || !city || !state || !zip) {
+    return res.status(400).json({ message: "label, address, city, state and zip are required" });
   }
 
   const count = await Address.countDocuments({ userId: req.userId });

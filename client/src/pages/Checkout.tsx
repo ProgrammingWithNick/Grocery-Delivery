@@ -1,18 +1,20 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { useCart } from '../context/CartContext'
-import { dummyAddressData } from '../assets/assets'
 import type { Address } from '../types'
-import { ArrowLeft, CheckIcon, CreditCardIcon, MapPinIcon } from 'lucide-react'
+import api, { getErrorMessage } from '../lib/api'
+import { ArrowLeft, CheckIcon, CreditCardIcon, Loader2Icon, MapPinIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import CheckoutAddress from '../components/Checkout/CheckoutAddress'
 import CheckoutPayment from '../components/Checkout/CheckoutPayment'
 import CheckoutReview from '../components/Checkout/CheckoutReview'
 
-// Pricing rules (change these to match your store / currency)
-const FREE_DELIVERY_MIN = 200
-const DELIVERY_FEE = 1.99
-const TAX_RATE = 0.08
+// These must match the backend (order.controller.ts).
+// They are only used to SHOW the price. The server calculates the real total.
+const FREE_DELIVERY_MIN = 500
+const DELIVERY_FEE = 30
+const TAX_RATE = 0.05
 
 const EMPTY_ADDRESS: Address = {
   _id: '',
@@ -37,34 +39,79 @@ const Checkout = () => {
   const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || '₹'
 
   const { items, cartTotal } = useCart()
-  const { user } = { user: { addresses: dummyAddressData } }
 
-  const [paymentMethod, setPaymentMethod] = useState('card')
+  const [addresses, setAddresses] = useState<Address[]>([])
+  const [addressesLoading, setAddressesLoading] = useState(true)
+  const [address, setAddress] = useState<Address>(EMPTY_ADDRESS)
+
+  // "cod" = Cash on Delivery (online payment is not built yet)
+  const [paymentMethod, setPaymentMethod] = useState('cod')
   const [step, setStep] = useState('address')
   const [loading, setLoading] = useState(false)
 
-  // start with the user's default address (or the first one)
-  const [address, setAddress] = useState<Address>(() => {
-    const defaultAddress = user.addresses.find((a) => a.isDefault) ?? user.addresses[0]
-    return defaultAddress ? { ...defaultAddress } : EMPTY_ADDRESS
-  })
+  // load the customer's saved addresses
+  useEffect(() => {
+    let cancelled = false
+
+    api
+      .get('/addresses')
+      .then(({ data }) => {
+        if (cancelled) return
+        const list = data as Address[]
+        setAddresses(list)
+        // start with the default address (or the first one)
+        const first = list.find((a) => a.isDefault) ?? list[0]
+        if (first) setAddress((current) => (current._id ? current : { ...first }))
+      })
+      .catch((err) => {
+        if (!cancelled) toast.error(getErrorMessage(err))
+      })
+      .finally(() => {
+        if (!cancelled) setAddressesLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const deliveryFee = cartTotal === 0 || cartTotal >= FREE_DELIVERY_MIN ? 0 : DELIVERY_FEE
-  const tax = cartTotal * TAX_RATE
+  const tax = Math.round(cartTotal * TAX_RATE * 100) / 100
   const total = cartTotal + deliveryFee + tax
 
   const stepIndex = steps.findIndex((s) => s.key === step)
 
   const handlePlaceOrder = async () => {
     if (loading) return
-    setLoading(true)
 
+    if (!address._id) {
+      toast.error('Please choose a delivery address')
+      setStep('address')
+      return
+    }
+    if (paymentMethod !== 'cod') {
+      toast.error('Only Cash on Delivery is available right now')
+      setStep('payment')
+      return
+    }
+
+    setLoading(true)
     try {
-      // TODO: send { items, address, paymentMethod, total } to your API here
-      await new Promise((resolve) => setTimeout(resolve, 1200))
+      // prices are never sent: the server reads them from the database
+      await api.post('/orders', {
+        addressId: address._id,
+        paymentMethod,
+        items: items.map(({ product, quantity }) => ({
+          productId: product._id,
+          quantity,
+        })),
+      })
+
       // the orders page empties the cart and shows the success message
       navigate('/orders?clearCart=true')
-    } catch {
+    } catch (err) {
+      // for example "Not enough stock for Spinach"
+      toast.error(getErrorMessage(err))
       setLoading(false)
     }
   }
@@ -81,6 +128,34 @@ const Checkout = () => {
         >
           Continue Shopping
         </button>
+      </div>
+    )
+  }
+
+  // loading addresses
+  if (addressesLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2Icon className="size-8 animate-spin text-app-green" />
+      </div>
+    )
+  }
+
+  // no saved address: the backend needs one to deliver
+  if (addresses.length === 0) {
+    return (
+      <div className="min-h-screen bg-app-cream flex flex-col items-center justify-center gap-3 px-4 text-center">
+        <MapPinIcon className="size-10 text-app-orange" />
+        <h1 className="text-2xl font-bold">Add a delivery address</h1>
+        <p className="text-gray-500 max-w-sm">
+          You need a saved address before you can place an order.
+        </p>
+        <Link
+          to="/addresses"
+          className="mt-2 px-5 py-2.5 rounded-md bg-app-green text-white font-medium"
+        >
+          Add address
+        </Link>
       </div>
     )
   }
@@ -149,7 +224,7 @@ const Checkout = () => {
                 address={address}
                 setAddress={setAddress}
                 setStep={setStep}
-                user={user}
+                user={{ addresses }}
               />
             )}
             {step === 'payment' && (

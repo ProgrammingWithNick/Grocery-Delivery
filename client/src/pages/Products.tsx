@@ -9,8 +9,28 @@ import {
   XIcon,
 } from "lucide-react"
 import type { Product } from "../types"
-import { categoriesData, dummyProducts } from "../assets/assets"
+import { categoriesData } from "../assets/assets"
 import ProductCard from "../components/ProductCard"
+import api from "../lib/api"
+import Login from "./Login"
+
+// page sort names -> backend sort names
+const SORT_MAP: Record<string, string> = {
+  "price-asc": "priceLow",
+  "price-desc": "priceHigh",
+  rating: "rating",
+  discount: "discount",
+}
+
+// MongoDB sends "_id" and no "discount", so build both here
+const toProduct = (p: any): Product => ({
+  ...p,
+  id: p.id ?? p._id,
+  discount:
+    p.originalPrice > p.price
+      ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+      : 0,
+})
 
 const PAGE_SIZE = 8
 
@@ -22,20 +42,14 @@ const SORT_OPTIONS = [
   { value: "discount", label: "Biggest Discount" },
 ]
 
-// Your Product type may not declare an organic flag, so read it safely
-const isOrganicProduct = (p: Product) =>
-  Boolean(
-    (p as unknown as { organic?: boolean; isOrganic?: boolean }).organic ??
-      (p as unknown as { isOrganic?: boolean }).isOrganic
-  )
-
 const Products = () => {
   const [products, setProducts] = useState<Product[]>([])
   const [searchParam, setSearchParam] = useSearchParams()
   const [totalPages, setTotalPages] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(true) // FIX: was commented out, but used everywhere
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const [needLogin, setNeedLogin] = useState(false) // true when API says "not logged in"
 
   // read filters from the URL
   const category = searchParam.get("category") || ""
@@ -72,40 +86,49 @@ const Products = () => {
 
   const clearFilters = () => setSearchParam({})
 
-  // "fetch" products (swap the body for a real API call later)
+  const goToPage = (n: number) => {
+    updateFilters({ page: String(n) })
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  // fetch products from the API whenever a filter changes
   useEffect(() => {
     let cancelled = false
     setLoading(true)
 
+    // small delay so typing does not send a request on every key
     const timer = setTimeout(() => {
-      let result = (dummyProducts as unknown as Product[]).filter((p) => {
-        const productCategory = String(p.category ?? "")
-        const matchCategory =
-          !category ||
-          productCategory === category ||
-          productCategory === activeCategory?.name
-        const matchSearch =
-          !search || p.name.toLowerCase().includes(search.toLowerCase())
-        const matchOrganic = !organic || isOrganicProduct(p)
-        const matchMin = !minPrice || p.price >= Number(minPrice)
-        const matchMax = !maxPrice || p.price <= Number(maxPrice)
-        return matchCategory && matchSearch && matchOrganic && matchMin && matchMax
-      })
-
-      if (sort === "price-asc") result = [...result].sort((a, b) => a.price - b.price)
-      if (sort === "price-desc") result = [...result].sort((a, b) => b.price - a.price)
-      if (sort === "rating") result = [...result].sort((a, b) => b.rating - a.rating)
-      if (sort === "discount") result = [...result].sort((a, b) => b.discount - a.discount)
-
-      const pages = Math.max(1, Math.ceil(result.length / PAGE_SIZE))
-      const start = (Math.min(page, pages) - 1) * PAGE_SIZE
-
-      if (cancelled) return
-      setTotalCount(result.length)
-      setTotalPages(pages)
-      setProducts(result.slice(start, start + PAGE_SIZE))
-      setLoading(false)
-    }, 250)
+      api
+        .get("/products", {
+          params: {
+            search: search || undefined,
+            category: (activeCategory?.name ?? category) || undefined,
+            organic: organic ? "true" : undefined,
+            sort: SORT_MAP[sort] || undefined,
+            minPrice: minPrice || undefined,
+            maxPrice: maxPrice || undefined,
+            page,
+            limit: PAGE_SIZE,
+          },
+        })
+        .then(({ data }) => {
+          if (cancelled) return
+          setProducts((data.products ?? []).map(toProduct))
+          setTotalCount(data.total ?? 0)
+          setTotalPages(Math.max(1, data.pages ?? 1))
+        })
+        .catch((err) => {
+          if (cancelled) return
+          console.error("Failed to load products:", err)
+          if (err?.response?.status === 401) setNeedLogin(true)
+          setProducts([])
+          setTotalCount(0)
+          setTotalPages(1)
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
+    }, 300)
 
     return () => {
       cancelled = true
@@ -132,7 +155,13 @@ const Products = () => {
     }
   }, [mobileFiltersOpen])
 
-  const applyPrice = () => updateFilters({ minPrice: minInput, maxPrice: maxInput })
+  const applyPrice = () => {
+    // swap if the user typed min greater than max
+    let min = minInput
+    let max = maxInput
+    if (min && max && Number(min) > Number(max)) [min, max] = [max, min]
+    updateFilters({ minPrice: min, maxPrice: max })
+  }
 
   // filter controls (used in desktop sidebar AND mobile drawer)
   const filterControls = (
@@ -234,6 +263,9 @@ const Products = () => {
     </div>
   )
 
+  // not logged in -> show the Login component instead of the products
+  if (needLogin) return <Login />
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
       {/* heading */}
@@ -307,7 +339,7 @@ const Products = () => {
           {/* products */}
           {loading ? (
             <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => (
+              {Array.from({ length: PAGE_SIZE }).map((_, i) => (
                 <div key={i} className="rounded-2xl border border-app-border/60 bg-white overflow-hidden animate-pulse">
                   <div className="aspect-square bg-zinc-100" />
                   <div className="p-4 space-y-2">
@@ -338,7 +370,8 @@ const Products = () => {
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
               {products.map((product) => (
-                <ProductCard key={product._id} product={product} />
+                // FIX: use the normalized id (toProduct guarantees it), not _id
+                <ProductCard key={product.id} product={product} />
               ))}
             </div>
           )}
@@ -349,10 +382,7 @@ const Products = () => {
               <button
                 type="button"
                 disabled={page <= 1}
-                onClick={() => {
-                  updateFilters({ page: String(page - 1) })
-                  window.scrollTo({ top: 0, behavior: "smooth" })
-                }}
+                onClick={() => goToPage(page - 1)}
                 aria-label="Previous page"
                 className="p-2 rounded-full border border-app-border/80 bg-white hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
@@ -363,10 +393,7 @@ const Products = () => {
                 <button
                   key={n}
                   type="button"
-                  onClick={() => {
-                    updateFilters({ page: String(n) })
-                    window.scrollTo({ top: 0, behavior: "smooth" })
-                  }}
+                  onClick={() => goToPage(n)}
                   aria-current={n === page ? "page" : undefined}
                   className={`size-9 text-sm rounded-full transition-colors ${
                     n === page
@@ -381,10 +408,7 @@ const Products = () => {
               <button
                 type="button"
                 disabled={page >= totalPages}
-                onClick={() => {
-                  updateFilters({ page: String(page + 1) })
-                  window.scrollTo({ top: 0, behavior: "smooth" })
-                }}
+                onClick={() => goToPage(page + 1)}
                 aria-label="Next page"
                 className="p-2 rounded-full border border-app-border/80 bg-white hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >

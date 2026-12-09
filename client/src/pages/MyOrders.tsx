@@ -1,71 +1,84 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { CalendarIcon, ChevronRightIcon, PackageIcon } from 'lucide-react'
 import type { Order } from '../types'
 import { useCart } from '../context/CartContext'
-import { dummyDashboardOrdersData, statusColors } from '../assets/assets'
+import api, { getErrorMessage } from '../lib/api'
 
-type Status = 'placed' | 'out-for-delivery' | 'delivered'
+type Tab = 'all' | 'in-progress' | 'out-for-delivery' | 'delivered' | 'cancelled'
 
-// Reads any spelling: "Out for delivery", "out_for_delivery", "Delivered", "Order Placed"...
-const getStatus = (value: unknown): Status => {
-  const s = String(value ?? '').toLowerCase()
-  if (['out', 'ship', 'transit', 'dispatch', 'on the way'].some((w) => s.includes(w))) {
-    return 'out-for-delivery'
-  }
-  if (s.includes('deliver')) return 'delivered'
-  return 'placed'
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'all', label: 'All Orders' },
+  { key: 'in-progress', label: 'In progress' },
+  { key: 'out-for-delivery', label: 'Out for delivery' },
+  { key: 'delivered', label: 'Delivered' },
+  { key: 'cancelled', label: 'Cancelled' },
+]
+
+// Backend statuses: Placed, Confirmed, Preparing, Out for Delivery, Delivered, Cancelled
+const getTab = (status: unknown): Exclude<Tab, 'all'> => {
+  const s = String(status ?? '').toLowerCase()
+  if (s === 'out for delivery') return 'out-for-delivery'
+  if (s === 'delivered') return 'delivered'
+  if (s === 'cancelled') return 'cancelled'
+  return 'in-progress' // Placed, Confirmed, Preparing
 }
 
-const STATUS_LABEL: Record<Status, string> = {
-  placed: 'Placed',
-  'out-for-delivery': 'Out for delivery',
-  delivered: 'Delivered',
+const STATUS_STYLE: Record<string, string> = {
+  Placed: 'bg-yellow-100 text-yellow-800',
+  Confirmed: 'bg-blue-100 text-blue-700',
+  Preparing: 'bg-orange-100 text-orange-700',
+  'Out for Delivery': 'bg-sky-100 text-sky-700',
+  Delivered: 'bg-green-100 text-green-700',
+  Cancelled: 'bg-red-100 text-red-700',
 }
-
-// const STATUS_STYLE: Record<Status, string> = {
-//   placed: 'bg-app-yellow text-app-green',
-//   'out-for-delivery': 'bg-app-blue text-white',
-//   delivered: 'bg-app-green text-white',
-// }
 
 const MyOrders = () => {
-  const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹"
+  const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || '₹'
 
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('all')
+  const [activeTab, setActiveTab] = useState<Tab>('all')
   const [searchParam, setSearchParam] = useSearchParams()
-
-  const tabs = ["all", "placed", "out-for-delivery", "delivered"]
 
   const { clearCart } = useCart()
 
   useEffect(() => {
-    const fetchOrders = () => {
-      setOrders(dummyDashboardOrdersData as unknown as Order[])
-      setLoading(false)
-    }
+    let cancelled = false
 
-    // coming from checkout: empty the cart, clean the URL, then load orders
+    // coming from checkout: the order is already saved, so empty the cart and clean the URL
     if (searchParam.get('clearCart')) {
       clearCart()
       setSearchParam({}, { replace: true })
-      const timer = setTimeout(fetchOrders, 2000)
-      return () => clearTimeout(timer)
+      toast.success('Order placed! Check your email for the delivery code.')
     }
 
-    fetchOrders()
+    api
+      .get('/orders')
+      .then(({ data }) => {
+        if (!cancelled) setOrders(data as Order[])
+      })
+      .catch((err) => {
+        if (!cancelled) toast.error(getErrorMessage(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // tabs filter the list on the page (no need to reload orders on every tab click)
   const filteredOrders = orders.filter(
-    (order) => activeTab === 'all' || getStatus(order.status) === activeTab
+    (order) => activeTab === 'all' || getTab(order.status) === activeTab
   )
 
-  const countFor = (tab: string) =>
-    tab === 'all' ? orders.length : orders.filter((o) => getStatus(o.status) === tab).length
+  const countFor = (tab: Tab) =>
+    tab === 'all' ? orders.length : orders.filter((o) => getTab(o.status) === tab).length
 
   return (
     <div className='min-h-screen bg-app-cream mb-20'>
@@ -74,16 +87,16 @@ const MyOrders = () => {
 
         {/* tabs */}
         <div className="flex flex-wrap gap-2 mb-5 sm:mb-6">
-          {tabs.map((tab) => (
+          {TABS.map(({ key, label }) => (
             <button
-              key={tab}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 text-sm rounded-md transition-colors ${activeTab === tab ? 'bg-app-green text-white' : 'bg-app-light text-app-green'}`}
-              onClick={() => setActiveTab(tab)}
+              key={key}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 text-sm rounded-md transition-colors ${activeTab === key ? 'bg-app-green text-white' : 'bg-app-light text-app-green'}`}
+              onClick={() => setActiveTab(key)}
             >
-              {tab === 'all' ? 'All Orders' : STATUS_LABEL[tab as Status]}
+              {label}
               {!loading && (
-                <span className={`min-w-5 px-1.5 text-xs rounded-full ${activeTab === tab ? 'bg-white/25' : 'bg-white'}`}>
-                  {countFor(tab)}
+                <span className={`min-w-5 px-1.5 text-xs rounded-full ${activeTab === key ? 'bg-white/25' : 'bg-white'}`}>
+                  {countFor(key)}
                 </span>
               )}
             </button>
@@ -132,8 +145,7 @@ const MyOrders = () => {
                   {/* right */}
                   <div className="flex items-center gap-2">
                     <span
-                      className={`px-2 py-1 rounded-md text-xs sm:text-sm font-medium ${statusColors[order.status] || 'bg-orange-100 text-orange-700'
-                        }`}
+                      className={`px-2 py-1 rounded-md text-xs sm:text-sm font-medium ${STATUS_STYLE[order.status] || 'bg-orange-100 text-orange-700'}`}
                     >
                       {order.status}
                     </span>
