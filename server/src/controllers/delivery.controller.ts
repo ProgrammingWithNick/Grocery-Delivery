@@ -235,3 +235,28 @@ export const completeDelivery = async (req: PartnerRequest, res: Response) => {
   // tell the customer the order was delivered
   notifyOrderStatus(order).catch(console.error);
 };
+
+// ============================================================
+// PUT /api/delivery/orders/:id/release
+// Partner gives an order back (before the delivery starts).
+// The order goes back to "available" for other partners.
+// ============================================================
+export const releaseOrder = async (req: PartnerRequest, res: Response) => {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: "Order not found" });
+
+  const order = await Order.findOneAndUpdate(
+    {
+      _id: id,
+      deliveryPartnerId: req.partnerId,
+      status: { $in: ["Placed", "Confirmed", "Preparing"] },
+    },
+    { deliveryPartnerId: null, liveLocation: null },
+    { new: true }
+  ).select("status");
+
+  if (!order) {
+    return res.status(400).json({ message: "You can only give back an order before the delivery starts" });
+  }
+  res.json({ message: "Order given back", orderId: order._id });
+};

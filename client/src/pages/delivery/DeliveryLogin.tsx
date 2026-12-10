@@ -1,13 +1,37 @@
 import { useState } from "react";
-import { BikeIcon } from "lucide-react";
+import type { FormEvent } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { BikeIcon, Loader2Icon } from "lucide-react";
+import toast from "react-hot-toast";
 import { heroSectionData } from "../../assets/assets";
+import partnerApi, { PARTNER_TOKEN_KEY } from "../../lib/partnerApi";
+import { getErrorMessage } from "../../lib/api";
 
 export default function DeliveryLogin() {
+    const navigate = useNavigate();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const handleSubmit = async (e: React.SubmitEvent) => {
-        e.preventDefault();
+    const [submitting, setSubmitting] = useState(false);
 
+    // already signed in: go to the dashboard (the layout checks the token)
+    if (localStorage.getItem(PARTNER_TOKEN_KEY)) {
+        return <Navigate to="/delivery" replace />;
+    }
+
+    const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        setSubmitting(true);
+
+        try {
+            const { data } = await partnerApi.post("/delivery/login", { email: email.trim(), password });
+            localStorage.setItem(PARTNER_TOKEN_KEY, data.token);
+            navigate("/delivery", { replace: true });
+        } catch (err) {
+            // for example "Wrong password" or "Your account is disabled"
+            toast.error(getErrorMessage(err));
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     return (
@@ -42,8 +66,9 @@ export default function DeliveryLogin() {
                             <label className="block text-sm font-medium text-app-green mb-1.5">Password</label>
                             <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border not-focus:border-app-border text-sm transition-colors" placeholder="••••••••" />
                         </div>
-                        <button type="submit" className="w-full py-3 bg-app-green text-white font-semibold rounded-xl hover:bg-app-green-light transition-colors">
-                            Sign In
+                        <button type="submit" disabled={submitting} className="w-full py-3 bg-app-green text-white font-semibold rounded-xl hover:bg-app-green-light transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
+                            {submitting && <Loader2Icon className="size-4 animate-spin" />}
+                            {submitting ? "Signing in..." : "Sign In"}
                         </button>
                     </form>
                 </div>
