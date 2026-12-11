@@ -7,8 +7,11 @@ import { ArrowLeftIcon, Loader2Icon, PhoneIcon } from 'lucide-react'
 import OrderOTP from '../components/OrderTracking/OrderOTP'
 import LiveMap from '../components/OrderTracking/LiveMap'
 import OrderTimeLine from '../components/OrderTracking/OrderTimeLine'
+import { payForOrder } from '../lib/razorpay'
 
 type Status = 'placed' | 'out-for-delivery' | 'delivered' | 'cancelled'
+
+  const [paying, setPaying] = useState(false)
 
 // Backend statuses: Placed, Confirmed, Preparing, Out for Delivery, Delivered, Cancelled
 const getStatus = (value: unknown): Status => {
@@ -121,6 +124,23 @@ const OrderTracking = () => {
     }
   }
 
+    const handlePayNow = async () => {
+    if (!id) return
+    setPaying(true)
+    try {
+      const result = await payForOrder(id)
+      if (result === 'paid') {
+        toast.success('Payment successful!')
+        const { data } = await api.get(`/orders/${id}`)
+        setOrder(normalizeOrder(data))
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err), { duration: 6000 })
+    } finally {
+      setPaying(false)
+    }
+  }
+
   // loading
   if (loading) {
     return (
@@ -178,6 +198,16 @@ const OrderTracking = () => {
               })}
             </p>
           </div>
+
+                      {(order as any).paymentMethod === 'razorpay' && !(order as any).isPaid && order.status === 'Placed' && (
+              <button
+                onClick={handlePayNow}
+                disabled={paying}
+                className="px-4 py-2 rounded-full text-sm font-semibold text-white bg-app-green hover:bg-app-green-dark disabled:opacity-50 transition-colors"
+              >
+                {paying ? 'Opening...' : 'Pay now'}
+              </button>
+            )}
 
           <div className="flex items-center gap-3 self-start sm:self-auto">
             {order.status === 'Placed' && (

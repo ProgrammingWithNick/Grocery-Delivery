@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Order, Product, Address } from "../models/index.js";
 import { AuthRequest } from "../middleware/auth.js";
 import { notifyOrderPlaced, notifyOrderStatus } from "../utils/email.js";
+import { randomInt } from "node:crypto";
 
 const DELIVERY_FEE = 30;
 const FREE_DELIVERY_ABOVE = 500;
@@ -11,11 +12,14 @@ const TAX_RATE = 0.05;
 const STATUSES = ["Placed", "Confirmed", "Preparing", "Out for Delivery", "Delivered", "Cancelled"];
 
 const round = (n: number) => Math.round(n * 100) / 100;
-const makeOtp = () => String(Math.floor(1000 + Math.random() * 9000));
+const makeOtp = () => String(randomInt(100000, 1000000));
 
 export const placeOrder = async (req: AuthRequest, res: Response) => {
-  const { items, addressId, shippingAddress, paymentMethod = "cod" } = req.body;
-
+  // const { items, addressId, shippingAddress, paymentMethod = "cod" } = req.body;
+  const { items, addressId, shippingAddress, paymentMethod: rawMethod = "cod" } = req.body;
+const paymentMethod = ["cod", "razorpay"].includes(rawMethod) ? rawMethod : null;
+if (!paymentMethod) return res.status(400).json({ message: "Invalid payment method" });
+if (paymentMethod === "cod") notifyOrderPlaced(order).catch(console.error);
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ message: "Cart is empty" });
   }
@@ -127,6 +131,9 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
   if (order.status !== "Placed") {
     return res.status(400).json({ message: "Order can only be cancelled while it is Placed" });
   }
+  if (order.paymentMethod === "razorpay" && order.isPaid) {
+  return res.status(400).json({ message: "This order is already paid. Please contact support for a refund." });
+}
 
   order.status = "Cancelled";
   order.statusHistory.push({ status: "Cancelled", timestamp: new Date() });
@@ -169,6 +176,10 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
   if (order.status === "Delivered" || order.status === "Cancelled") {
     return res.status(400).json({ message: `Order is already ${order.status}` });
   }
+
+  if (order.paymentMethod === "razorpay" && !order.isPaid && status !== "Cancelled") {
+  return res.status(400).json({ message: "This order is not paid yet" });
+}
 
   const wasCancelled = status === "Cancelled";
   order.status = status;

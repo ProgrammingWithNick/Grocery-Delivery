@@ -2,8 +2,8 @@ import Hero from '../components/Hero'
 import Features from '../components/Features'
 import HomeCategories from '../components/HomeCategories'
 import PopularProducts from '../components/PopularProducts'
-import AppPromoBanner from '../components/AppPromoBanner'
-import Newsletter from '../components/Newsletter'
+// import AppPromoBanner from '../components/AppPromoBanner'
+// import Newsletter from '../components/Newsletter'
 
 const Home = () => {
     return (
@@ -12,8 +12,8 @@ const Home = () => {
             <Features />
             <HomeCategories />
             <PopularProducts />
-            <AppPromoBanner />
-            <Newsletter />
+            {/* <AppPromoBanner /> */}
+            {/* <Newsletter /> */}
         </div>
     )
 }

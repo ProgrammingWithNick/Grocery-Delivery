@@ -9,6 +9,7 @@ import type { LucideIcon } from 'lucide-react'
 import CheckoutAddress from '../components/Checkout/CheckoutAddress'
 import CheckoutPayment from '../components/Checkout/CheckoutPayment'
 import CheckoutReview from '../components/Checkout/CheckoutReview'
+import { payForOrder } from '../lib/razorpay'
 
 // These must match the backend (order.controller.ts).
 // They are only used to SHOW the price. The server calculates the real total.
@@ -81,7 +82,7 @@ const Checkout = () => {
 
   const stepIndex = steps.findIndex((s) => s.key === step)
 
-  const handlePlaceOrder = async () => {
+    const handlePlaceOrder = async () => {
     if (loading) return
 
     if (!address._id) {
@@ -89,8 +90,8 @@ const Checkout = () => {
       setStep('address')
       return
     }
-    if (paymentMethod !== 'cod') {
-      toast.error('Only Cash on Delivery is available right now')
+    if (paymentMethod !== 'cod' && paymentMethod !== 'razorpay') {
+      toast.error('Please choose a payment method')
       setStep('payment')
       return
     }
@@ -98,7 +99,7 @@ const Checkout = () => {
     setLoading(true)
     try {
       // prices are never sent: the server reads them from the database
-      await api.post('/orders', {
+      const { data: order } = await api.post('/orders', {
         addressId: address._id,
         paymentMethod,
         items: items.map(({ product, quantity }) => ({
@@ -107,7 +108,18 @@ const Checkout = () => {
         })),
       })
 
-      // the orders page empties the cart and shows the success message
+      // online payment: open the Razorpay window for the saved order
+      if (paymentMethod === 'razorpay') {
+        try {
+          const result = await payForOrder(order._id)
+          if (result === 'paid') toast.success('Payment successful!')
+          else toast('Payment not completed. You can pay from your order page.', { icon: '⚠️', duration: 6000 })
+        } catch (err) {
+          toast.error(getErrorMessage(err), { duration: 6000 })
+        }
+      }
+
+      // the order exists either way, so the orders page empties the cart
       navigate('/orders?clearCart=true')
     } catch (err) {
       // for example "Not enough stock for Spinach"

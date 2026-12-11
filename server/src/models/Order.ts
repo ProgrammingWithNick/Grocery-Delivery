@@ -39,6 +39,8 @@ const orderSchema = new Schema(
       type: new Schema({ lat: Number, lng: Number }, { _id: false }),
       default: null,
     },
+    razorpayOrderId: { type: String, default: "" },
+    razorpayPaymentId: { type: String, default: "" },
     isPaid: { type: Boolean, default: false },
   },
   { timestamps: true }

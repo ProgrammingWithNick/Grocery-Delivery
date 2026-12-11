@@ -18,7 +18,7 @@ export const cancelUnpaidOrders = inngest.createFunction(
       const stale = await Order.find({
         status: "Placed",
         isPaid: false,
-        paymentMethod: "stripe",
+        paymentMethod: "razorpay",
         createdAt: { $lt: cutoff },
       }).select("_id");
 

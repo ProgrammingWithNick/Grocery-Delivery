@@ -1,87 +1,130 @@
-import { CheckCircleIcon, ClockIcon, MapPinIcon, PhoneIcon, TruckIcon, XCircleIcon } from 'lucide-react'
-import type { Order } from '../../types'
-import { statusColors } from '../../assets/assets';
+import { MapPinIcon, PackageCheckIcon, PhoneIcon, UndoIcon, KeyRoundIcon } from "lucide-react";
+import type { Order } from "../../types";
 
-interface DeliveryOrderCardProps {
+type Props = {
     order: Order;
-    tab: "active" | "completed";
+    tab: "available" | "active" | "completed";
     handleUpdateStatus: (orderId: string, status: string) => void;
-    setOtpModal: (orderId: string) => void;
-    setCancelModal: (orderId: string) => void;
-}
+    setOtpModal: (orderId: string | null) => void;
+    setCancelModal: (orderId: string | null) => void;
+};
 
-export default function DeliveryOrderCard({ order, tab, handleUpdateStatus, setOtpModal, setCancelModal }: DeliveryOrderCardProps) {
+const STATUS_COLORS: Record<string, string> = {
+    Placed: "bg-blue-100 text-blue-800",
+    Confirmed: "bg-amber-100 text-amber-800",
+    Preparing: "bg-indigo-100 text-indigo-800",
+    "Out for Delivery": "bg-purple-100 text-purple-800",
+    Delivered: "bg-green-100 text-green-800",
+    Cancelled: "bg-red-100 text-red-800",
+};
 
-    const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹"
+// the order is waiting for pickup: the partner can start it or give it back
+const BEFORE_PICKUP = ["Placed", "Confirmed", "Preparing"];
 
-    const user = typeof order.user === "object" ? order.user : { name: "Customer", email: "", phone: "" };
+export default function DeliveryOrderCard({ order, tab, handleUpdateStatus, setOtpModal, setCancelModal }: Props) {
+    const currencySymbol = import.meta.env.VITE_CURRENCY_SYMBOL || "₹";
+
+    const customer = (order as any).user as { name?: string; phone?: string } | null;
+    const address = order.shippingAddress;
+    const items = order.items ?? [];
+
+    const beforePickup = BEFORE_PICKUP.includes(order.status);
+    const outForDelivery = order.status === "Out for Delivery";
+    const collectCash = (order as any).paymentMethod === "cod" && !(order as any).isPaid;
 
     return (
-        <div key={order._id} className="bg-white rounded-2xl border border-app-border overflow-hidden">
-            {/* Header */}
-            <div className="px-5 py-4 border-b border-app-border flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <span className="text-sm font-mono text-zinc-500">#{order._id.slice(-6).toUpperCase()}</span>
-                    <span className={`px-2.5 py-1 text-xs font-semibold rounded-full ${statusColors[order.status] || "bg-zinc-100 text-zinc-600"}`}>
-                        {order.status}
-                    </span>
+        <div className="bg-white rounded-2xl border border-app-border p-5 space-y-4">
+            {/* header */}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <p className="font-semibold text-zinc-900">#{order._id.slice(-6).toUpperCase()}</p>
+                    <p className="text-xs text-zinc-500">{new Date(order.createdAt).toLocaleString()}</p>
                 </div>
-                <span className="text-sm font-semibold text-zinc-900">{currencySymbol}{order.total.toFixed(2)}</span>
+                <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${STATUS_COLORS[order.status] || "bg-zinc-100 text-zinc-700"}`}>
+                    {order.status}
+                </span>
             </div>
 
-            {/* Body */}
-            <div className="px-5 py-4 space-y-3">
-                {/* Customer */}
-                <div className="flex items-center gap-2 text-sm">
-                    <div className="size-8 rounded-full bg-app-cream flex-center">
-                        <span className="text-xs font-semibold text-app-green">{user.name?.charAt(0)}</span>
+            {/* customer + address */}
+            <div className="space-y-2 text-sm text-zinc-600">
+                {customer?.name && (
+                    <div className="flex items-center justify-between gap-3">
+                        <p className="font-medium text-zinc-900">{customer.name}</p>
+                        {customer.phone && (
+                            <a href={`tel:${customer.phone}`} className="inline-flex items-center gap-1.5 text-app-green font-medium">
+                                <PhoneIcon className="size-4" /> {customer.phone}
+                            </a>
+                        )}
                     </div>
-                    <div>
-                        <p className="font-medium text-zinc-900">{user.name}</p>
-                        {user.phone && <p className="text-xs text-zinc-500 flex items-center gap-1"><PhoneIcon className="size-3" /> {user.phone}</p>}
-                    </div>
-                </div>
-
-                {/* Address */}
-                <div className="flex items-start gap-2 text-sm text-zinc-600">
-                    <MapPinIcon className="size-4 text-app-green shrink-0 mt-0.5" />
-                    <p>{order.shippingAddress.address}, {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.zip}</p>
-                </div>
-
-                {/* Items count */}
-                <p className="text-xs text-zinc-500">{order.items.length} item{order.items.length > 1 ? "s" : ""} • {order.paymentMethod.toUpperCase()}</p>
-            </div>
-
-            {/* Actions */}
-            {tab === "active" && (
-                <div className="px-5 py-3 border-t border-app-border flex flex-wrap gap-2">
-                    {(order.status === "Assigned" || order.status === "Packed") && (
-                        <button onClick={() => handleUpdateStatus(order._id, order.status === "Assigned" ? "Packed" : "Out for Delivery")} className="px-4 py-2 text-sm font-medium bg-blue-50 text-blue-700 rounded-xl hover:bg-blue-100 transition-colors flex items-center gap-1.5">
-                            <TruckIcon className="w-3.5 h-3.5" />
-                            {order.status === "Assigned" ? "Mark Packed" : "Out for Delivery"}
-                        </button>
-                    )}
-                    {order.status === "Out for Delivery" && (
-                        <button onClick={() => setOtpModal(order._id)} className="px-4 py-2 text-sm font-medium bg-green-50 text-green-700 rounded-xl hover:bg-green-100 transition-colors flex items-center gap-1.5">
-                            <CheckCircleIcon className="w-3.5 h-3.5" /> Mark Delivered
-                        </button>
-                    )}
-                    {order.status !== "Delivered" && order.status !== "Cancelled" && (
-                        <button onClick={() => setCancelModal(order._id)} className="px-4 py-2 text-sm font-medium bg-red-50 text-red-700 rounded-xl hover:bg-red-100 transition-colors flex items-center gap-1.5">
-                            <XCircleIcon className="w-3.5 h-3.5" /> Cancel
-                        </button>
-                    )}
-                </div>
-            )}
-
-            {tab === "completed" && (
-                <div className="px-5 py-3 border-t border-app-border">
-                    <p className="text-xs text-zinc-500 flex items-center gap-1">
-                        <ClockIcon className="size-3" />
-                        {new Date(order.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                )}
+                {address && (
+                    <p className="flex items-start gap-2">
+                        <MapPinIcon className="size-4 mt-0.5 shrink-0 text-zinc-400" />
+                        <span>
+                            {address.address}, {address.city}, {address.state} {address.zip}
+                        </span>
                     </p>
+                )}
+            </div>
+
+            {/* items */}
+            <ul className="flex flex-wrap gap-2">
+                {items.map((item, i) => (
+                    <li key={i} className="flex items-center gap-2 bg-app-cream rounded-lg pr-3">
+                        <img src={item.image} alt={item.name} className="size-10 rounded-lg object-cover" />
+                        <span className="text-xs text-zinc-700">
+                            {item.name} × {item.quantity}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+
+            {/* total */}
+            <div className="flex items-center justify-between border-t border-dashed border-app-border pt-3 text-sm">
+                <span className="text-zinc-500">{collectCash ? "Collect cash" : "Paid"}</span>
+                <span className="font-bold text-zinc-900">
+                    {currencySymbol}
+                    {Number(order.total).toFixed(2)}
+                </span>
+            </div>
+
+            {/* actions: only for active deliveries */}
+            {tab === "active" && (
+                <div className="flex flex-wrap gap-2">
+                    {beforePickup && (
+                        <>
+                            {/* 1. Mark picked up -> status "Out for Delivery" */}
+                            <button
+                                type="button"
+                                onClick={() => handleUpdateStatus(order._id, "Out for Delivery")}
+                                className="flex-1 min-w-40 inline-flex items-center justify-center gap-2 py-2.5 text-sm font-semibold text-white bg-app-green rounded-xl hover:bg-app-green-light transition-colors"
+                            >
+                                <PackageCheckIcon className="size-4" /> Mark picked up
+                            </button>
+
+                            {/* 2. Cancel -> give the order back to other partners */}
+                            <button
+                                type="button"
+                                onClick={() => setCancelModal(order._id)}
+                                className="flex-1 min-w-40 inline-flex items-center justify-center gap-2 py-2.5 text-sm font-semibold text-red-600 bg-red-50 rounded-xl hover:bg-red-100 transition-colors"
+                            >
+                                <UndoIcon className="size-4" /> Cancel / give back
+                            </button>
+                        </>
+                    )}
+
+                    {/* after pickup: finish with the customer's code (no cancel here) */}
+                    {outForDelivery && (
+                        <button
+                            type="button"
+                            onClick={() => setOtpModal(order._id)}
+                            className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-sm font-semibold text-white bg-app-green rounded-xl hover:bg-app-green-light transition-colors"
+                        >
+                            <KeyRoundIcon className="size-4" /> Complete delivery (enter OTP)
+                        </button>
+                    )}
                 </div>
             )}
         </div>
-    )
+    );
 }

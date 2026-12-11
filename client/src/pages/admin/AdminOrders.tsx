@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { TruckIcon } from "lucide-react";
+import React, { useState, useEffect, useCallback } from "react";
+import { RefreshCwIcon, TruckIcon } from "lucide-react";
 import toast from "react-hot-toast";
 import type { DeliveryPartner } from "../../types";
 import Loading from "../../components/Loading";
@@ -16,6 +16,8 @@ const STATUS_COLORS: Record<string, string> = {
     Delivered: "bg-green-100 text-green-800",
     Cancelled: "bg-red-100 text-red-800",
 };
+
+const REFRESH_MS = 15000; // reload the list every 15 seconds
 
 // the backend names these "userId" and "deliveryPartnerId" (populated), the table uses "user" and "deliveryPartner"
 const normalizeOrder = (o: any) => ({
@@ -36,27 +38,33 @@ export default function AdminOrders() {
     const [assigning, setAssigning] = useState(false);
     const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-    useEffect(() => {
-        let cancelled = false;
-
-        Promise.all([api.get("/orders/all"), api.get("/admin/partners")])
-            .then(([ordersRes, partnersRes]) => {
-                if (cancelled) return;
-                setOrders(ordersRes.data.map(normalizeOrder));
-                // only active partners can be assigned
-                setPartners((partnersRes.data as DeliveryPartner[]).filter((p) => p.isActive));
-            })
-            .catch((err) => {
-                if (!cancelled) toast.error(getErrorMessage(err));
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
-            });
-
-        return () => {
-            cancelled = true;
-        };
+    // load orders and partners (silent = no spinner and no error toast, used by the auto refresh)
+    const fetchData = useCallback(async (silent = false) => {
+        try {
+            const [ordersRes, partnersRes] = await Promise.all([
+                api.get("/orders/all"),
+                api.get("/admin/partners"),
+            ]);
+            setOrders(ordersRes.data.map(normalizeOrder));
+            // only active partners can be assigned
+            setPartners((partnersRes.data as DeliveryPartner[]).filter((p) => p.isActive));
+        } catch (err) {
+            if (!silent) toast.error(getErrorMessage(err));
+        } finally {
+            if (!silent) setLoading(false);
+        }
     }, []);
+
+    useEffect(() => {
+        fetchData();
+
+        // look for changes made by delivery partners
+        const timer = setInterval(() => {
+            if (!document.hidden) fetchData(true);
+        }, REFRESH_MS);
+
+        return () => clearInterval(timer);
+    }, [fetchData]);
 
     const handleStatusChange = async (id: string, newStatus: string) => {
         // Delivered and Cancelled can not be undone
@@ -73,7 +81,8 @@ export default function AdminOrders() {
             setOrders((prev) => prev.map((o) => (o._id === id ? { ...o, status: data.status } : o)));
             toast.success(`Order marked as ${newStatus}`);
         } catch (err) {
-            toast.error(getErrorMessage(err));
+            console.error("Status change failed:", err);
+            toast.error(getErrorMessage(err), { duration: 6000 });
         } finally {
             setUpdatingId(null);
         }
@@ -92,7 +101,7 @@ export default function AdminOrders() {
             setAssignModal(null);
             setSelectedPartner("");
         } catch (err) {
-            toast.error(getErrorMessage(err));
+            toast.error(getErrorMessage(err), { duration: 6000 });
         } finally {
             setAssigning(false);
         }
@@ -103,8 +112,14 @@ export default function AdminOrders() {
     return (
         <>
             <div className="bg-white rounded-2xl shadow-sm border border-app-border overflow-hidden">
-                <div className="px-6 py-5 border-b border-app-border">
+                <div className="px-6 py-5 border-b border-app-border flex items-center justify-between">
                     <h2 className="text-xl font-semibold text-zinc-900">Orders</h2>
+                    <button
+                        onClick={() => fetchData(true)}
+                        className="px-3 py-1.5 text-xs font-medium text-zinc-600 bg-zinc-100 rounded-lg hover:bg-zinc-200 transition-colors flex items-center gap-1.5"
+                    >
+                        <RefreshCwIcon className="size-3.5" /> Refresh
+                    </button>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm whitespace-nowrap">

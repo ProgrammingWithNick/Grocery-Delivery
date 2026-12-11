@@ -12,6 +12,7 @@ import orderRoutes from "./src/routes/order.routes.js";
 import deliveryRoutes from "./src/routes/delivery.routes.js";
 import adminRoutes from "./src/routes/admin.routes.js";
 import uploadRoutes from "./src/routes/upload.routes.js";
+import paymentRoutes from "./src/routes/payment.routes.js";
 
 import { notFound, errorHandler } from "./src/middleware/error.js";
 
@@ -61,6 +62,7 @@ app.use("/api/addresses", addressRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/upload", uploadRoutes);
 app.use("/api/delivery", deliveryRoutes);
+app.use("/api/payments", paymentRoutes);
 
 // Inngest
 app.use("/api/inngest", serve({ client: inngest, functions }));
