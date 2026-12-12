@@ -11,8 +11,6 @@ import { payForOrder } from '../lib/razorpay'
 
 type Status = 'placed' | 'out-for-delivery' | 'delivered' | 'cancelled'
 
-  const [paying, setPaying] = useState(false)
-
 // Backend statuses: Placed, Confirmed, Preparing, Out for Delivery, Delivered, Cancelled
 const getStatus = (value: unknown): Status => {
   const s = String(value ?? '').toLowerCase()
@@ -49,6 +47,7 @@ const OrderTracking = () => {
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [cancelling, setCancelling] = useState(false)
+  const [paying, setPaying] = useState(false)
   const [liveLocation, setLiveLocation] = useState<{ lat: number; lng: number } | null>(null)
 
   const rawStatus = order?.status
@@ -124,7 +123,8 @@ const OrderTracking = () => {
     }
   }
 
-    const handlePayNow = async () => {
+  // open the Razorpay window for an unpaid online order
+  const handlePayNow = async () => {
     if (!id) return
     setPaying(true)
     try {
@@ -171,6 +171,8 @@ const OrderTracking = () => {
   const partner = order.deliveryPartner
   const address = order.shippingAddress
   const deliveryOtp = String((order as unknown as { deliveryOtp?: string }).deliveryOtp ?? '')
+  const needsPayment =
+    (order as any).paymentMethod === 'razorpay' && !(order as any).isPaid && order.status === 'Placed'
 
   return (
     <div className="min-h-screen bg-app-light p-4 sm:p-6">
@@ -199,7 +201,8 @@ const OrderTracking = () => {
             </p>
           </div>
 
-                      {(order as any).paymentMethod === 'razorpay' && !(order as any).isPaid && order.status === 'Placed' && (
+          <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+            {needsPayment && (
               <button
                 onClick={handlePayNow}
                 disabled={paying}
@@ -208,9 +211,7 @@ const OrderTracking = () => {
                 {paying ? 'Opening...' : 'Pay now'}
               </button>
             )}
-
-          <div className="flex items-center gap-3 self-start sm:self-auto">
-            {order.status === 'Placed' && (
+            {order.status === 'Placed' && !(order as any).isPaid && (
               <button
                 onClick={handleCancel}
                 disabled={cancelling}

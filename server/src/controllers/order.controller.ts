@@ -15,11 +15,12 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const makeOtp = () => String(randomInt(100000, 1000000));
 
 export const placeOrder = async (req: AuthRequest, res: Response) => {
-  // const { items, addressId, shippingAddress, paymentMethod = "cod" } = req.body;
   const { items, addressId, shippingAddress, paymentMethod: rawMethod = "cod" } = req.body;
-const paymentMethod = ["cod", "razorpay"].includes(rawMethod) ? rawMethod : null;
-if (!paymentMethod) return res.status(400).json({ message: "Invalid payment method" });
-if (paymentMethod === "cod") notifyOrderPlaced(order).catch(console.error);
+
+  // only these two payment methods are accepted
+  const paymentMethod = ["cod", "razorpay"].includes(rawMethod) ? rawMethod : null;
+  if (!paymentMethod) return res.status(400).json({ message: "Invalid payment method" });
+
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ message: "Cart is empty" });
   }
@@ -96,8 +97,9 @@ if (paymentMethod === "cod") notifyOrderPlaced(order).catch(console.error);
     });
     res.status(201).json(order);
 
-    // email with the order summary and the delivery code
-    notifyOrderPlaced(order).catch(console.error);
+    // Cash on Delivery: email now (with the delivery code).
+    // Online payment: the email is sent after the payment is verified.
+    if (paymentMethod === "cod") notifyOrderPlaced(order).catch(console.error);
   } catch (err) {
     // order failed to save: put stock back
     for (const r of reduced) await Product.updateOne({ _id: r.id }, { $inc: { stock: r.qty } });
@@ -131,9 +133,10 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
   if (order.status !== "Placed") {
     return res.status(400).json({ message: "Order can only be cancelled while it is Placed" });
   }
+  // a paid online order needs a refund, so it can not be cancelled here
   if (order.paymentMethod === "razorpay" && order.isPaid) {
-  return res.status(400).json({ message: "This order is already paid. Please contact support for a refund." });
-}
+    return res.status(400).json({ message: "This order is already paid. Please contact support for a refund." });
+  }
 
   order.status = "Cancelled";
   order.statusHistory.push({ status: "Cancelled", timestamp: new Date() });
@@ -177,9 +180,10 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
     return res.status(400).json({ message: `Order is already ${order.status}` });
   }
 
+  // an unpaid online order can only be cancelled, not confirmed
   if (order.paymentMethod === "razorpay" && !order.isPaid && status !== "Cancelled") {
-  return res.status(400).json({ message: "This order is not paid yet" });
-}
+    return res.status(400).json({ message: "This order is not paid yet" });
+  }
 
   const wasCancelled = status === "Cancelled";
   order.status = status;
