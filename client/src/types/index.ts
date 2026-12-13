@@ -1,14 +1,14 @@
 export interface User {
-    [x: string]: string;
-    _id: string;
+    id: string;                    // login and register send "id"
+    _id?: string;                  // /auth/me sends "_id"
     name: string;
     email: string;
-    phone: string;
-    avatar: string;
-    addresses: Address[];
-    isAdmin?: boolean;
-    createdAt: string;
-    updatedAt: string;
+    phone?: string;
+    avatar?: string;
+    role: "user" | "admin";
+    addresses?: Address[];
+    createdAt?: string;
+    updatedAt?: string;
 }
 
 export interface Address {
@@ -19,8 +19,8 @@ export interface Address {
     state: string;
     zip: string;
     isDefault: boolean;
-    lat: number;
-    lng: number;
+    lat?: number | null;           // optional: only set when the customer shares location
+    lng?: number | null;
 }
 
 export interface Category {
@@ -30,8 +30,8 @@ export interface Category {
 }
 
 export interface Product {
-    [x: string]: Key | null | undefined;
     _id: string;
+    id?: string;                   // copied from _id in the pages
     name: string;
     description: string;
     price: number;
@@ -43,7 +43,7 @@ export interface Product {
     isOrganic: boolean;
     rating: number;
     reviewCount: number;
-    discount: number;
+    discount: number;              // worked out from originalPrice and price
     createdAt: string;
 }
 
@@ -53,7 +53,7 @@ export interface CartItem {
 }
 
 export interface OrderItem {
-    product: string;
+    productId?: string;
     name: string;
     image: string;
     price: number;
@@ -83,9 +83,12 @@ export interface Order {
     tax: number;
     total: number;
     status: string;
-    statusHistory: { status: string; timestamp: string; note: string }[];
+    statusHistory: { status: string; timestamp: string; note?: string }[];
     deliveryPartner: DeliveryPartner | null;
     deliveryOtp: string;
+    liveLocation?: { lat: number; lng: number } | null;
     isPaid: boolean;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
     createdAt: string;
 }
