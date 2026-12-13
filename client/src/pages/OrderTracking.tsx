@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import type { Order } from '../types'
 import api, { getErrorMessage } from '../lib/api'
-import { ArrowLeftIcon, Loader2Icon, PhoneIcon } from 'lucide-react'
+import { ArrowLeftIcon, CheckIcon, CopyIcon, Loader2Icon, PhoneIcon } from 'lucide-react'
 import OrderOTP from '../components/OrderTracking/OrderOTP'
 import LiveMap from '../components/OrderTracking/LiveMap'
 import OrderTimeLine from '../components/OrderTracking/OrderTimeLine'
@@ -48,6 +48,7 @@ const OrderTracking = () => {
   const [loading, setLoading] = useState(true)
   const [cancelling, setCancelling] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [liveLocation, setLiveLocation] = useState<{ lat: number; lng: number } | null>(null)
 
   const rawStatus = order?.status
@@ -121,6 +122,17 @@ const OrderTracking = () => {
     } finally {
       setCancelling(false)
     }
+  }
+
+  // copy the partner's number (shown on computers)
+  const handleCopyPhone = (phone: string) => {
+    navigator.clipboard
+      .writeText(phone)
+      .then(() => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      })
+      .catch(() => toast.error('Could not copy the number'))
   }
 
   // open the Razorpay window for an unpaid online order
@@ -242,30 +254,74 @@ const OrderTracking = () => {
 
             {/* delivery partner info */}
             {partner && status !== 'delivered' && status !== 'cancelled' && (
-              <div className="bg-white p-4 rounded-lg shadow-md flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="size-10 shrink-0 rounded-full bg-app-green flex items-center justify-center">
-                    <span className="text-white font-semibold text-sm">
-                      {String(partner.name ?? '?').charAt(0).toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-medium truncate">{partner.name}</p>
-                    <p className="text-sm text-gray-500 truncate">
-                      {partner.vehicleType} Delivery Partner
-                    </p>
-                  </div>
-                </div>
+              <div className="relative overflow-hidden bg-white rounded-2xl shadow-md ring-1 ring-gray-100 p-4 sm:p-5">
+                {/* soft green glow */}
+                <div className="pointer-events-none absolute -right-8 -top-8 size-28 rounded-full bg-app-green/10 blur-2xl" />
 
-                {partner.phone && (
-                  <a
-                    href={`tel:${partner.phone}`}
-                    aria-label="Call delivery partner"
-                    className="size-10 shrink-0 rounded-full bg-app-green/10 flex items-center justify-center hover:bg-app-green/20 transition-colors"
-                  >
-                    <PhoneIcon className="size-5 text-app-green" />
-                  </a>
-                )}
+                <p className="relative mb-3 text-[11px] font-semibold uppercase tracking-wider text-app-green/70">
+                  Your delivery partner
+                </p>
+
+                <div className="relative flex flex-wrap items-center justify-between gap-4">
+                  {/* avatar + name */}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative">
+                      <div className="size-12 shrink-0 rounded-full bg-gradient-to-br from-app-green to-emerald-500 flex items-center justify-center shadow-md shadow-app-green/30">
+                        <span className="text-white font-semibold text-lg">
+                          {String(partner.name ?? '?').charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      {/* online dot */}
+                      <span className="absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full bg-green-500 ring-2 ring-white" />
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="font-semibold text-gray-900 truncate">{partner.name}</p>
+                      <p className="text-sm text-gray-500 capitalize truncate">
+                        {partner.vehicleType} delivery partner
+                      </p>
+                    </div>
+                  </div>
+
+                  {partner.phone && (
+                    <>
+                      {/* computer: number + copy (no phone icon) */}
+                      <div className="hidden md:flex items-center gap-1 rounded-full bg-app-cream pl-4 pr-1 py-1 ring-1 ring-gray-200">
+                        <span className="text-sm font-semibold tracking-wide text-gray-800 tabular-nums">
+                          {partner.phone}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPhone(String(partner.phone))}
+                          aria-label="Copy phone number"
+                          className={`ml-1 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
+                            copied
+                              ? 'bg-green-500 text-white'
+                              : 'bg-white text-app-green shadow-sm hover:bg-app-green hover:text-white'
+                          }`}
+                        >
+                          {copied ? (
+                            <>
+                              <CheckIcon className="size-3.5" /> Copied
+                            </>
+                          ) : (
+                            <>
+                              <CopyIcon className="size-3.5" /> Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* phone: a call button that opens the dialer */}
+                      <a
+                        href={`tel:${partner.phone}`}
+                        className="md:hidden inline-flex items-center gap-2 rounded-full bg-app-green px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-app-green/30 active:scale-95 transition-transform"
+                      >
+                        <PhoneIcon className="size-4" /> Call
+                      </a>
+                    </>
+                  )}
+                </div>
               </div>
             )}
           </div>
